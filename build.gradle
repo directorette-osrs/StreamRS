@@ -1,0 +1,104 @@
+plugins {
+    id 'java'
+}
+
+group = 'io.streamrs'
+version = '0.2.0-SNAPSHOT'
+
+def runeLiteVersion = providers.gradleProperty('runeliteVersion').getOrElse('1.13.10')
+def launcherCache = providers.gradleProperty('runeliteCache')
+
+sourceSets {
+    fixtureServer
+}
+
+repositories {
+    maven {
+        url = 'https://repo.runelite.net'
+        content { includeGroupByRegex('net\\.runelite.*') }
+    }
+    mavenCentral()
+}
+
+dependencies {
+    def fixtureCache = launcherCache.getOrElse("${System.getProperty('user.home')}/.runelite/repository2")
+    def fixtureGson = new File(file(fixtureCache), 'gson-2.8.5.jar')
+    fixtureServerImplementation fixtureGson.isFile() ? files(fixtureGson) : 'com.google.code.gson:gson:2.8.5'
+    if (launcherCache.isPresent()) {
+        // The RuneLite launcher already verifies these artifacts before caching them.
+        def cacheDir = file(launcherCache.get())
+        def installedVersion = [
+            "client-${runeLiteVersion}.jar",
+            "runelite-api-${runeLiteVersion}-runtime.jar",
+            "injected-client-${runeLiteVersion}.jar"
+        ].collect { new File(cacheDir, it) }
+        def missingJars = installedVersion.findAll { !it.isFile() }
+        if (!missingJars.isEmpty()) {
+            throw new GradleException(
+                "RuneLite ${runeLiteVersion} is incomplete in ${cacheDir}. " +
+                "Missing: ${missingJars*.name.join(', ')}. " +
+                'Launch RuneLite to populate the cache or pass -PruneliteVersion=<installed version> to match it.'
+            )
+        }
+        def installedClient = fileTree(cacheDir) {
+            include '*.jar'
+            exclude 'client-*.jar', 'runelite-api-*.jar', 'injected-client-*.jar'
+        }
+        compileOnly files(installedClient, installedVersion)
+        testImplementation files(installedClient, installedVersion)
+    } else {
+        compileOnly "net.runelite:client:${runeLiteVersion}"
+        testImplementation "net.runelite:client:${runeLiteVersion}"
+        testRuntimeOnly "net.runelite:jshell:${runeLiteVersion}"
+    }
+    implementation 'com.google.re2j:re2j:1.8'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation sourceSets.fixtureServer.output
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release.set(11)
+}
+
+def fixtureConfig = providers.gradleProperty('fixtureConfig')
+def fixturePort = providers.gradleProperty('fixturePort').getOrElse('8765')
+def fixtureUrl = providers.gradleProperty('fixtureUrl')
+def fixtureResponse = providers.gradleProperty('fixtureResponse')
+def fixtureState = providers.gradleProperty('fixtureState')
+
+tasks.register('configStub', JavaExec) {
+    group = 'application'
+    description = 'Serve a fixture config and record uploads in a separate loopback process.'
+    classpath = sourceSets.fixtureServer.runtimeClasspath
+    mainClass = 'io.streamrs.ConfigStub'
+    doFirst {
+        if (!fixtureConfig.isPresent()) {
+            throw new GradleException('Select a config file with -PfixtureConfig=fixtures/screenshot.json.')
+        }
+        args file(fixtureConfig.get()).absolutePath, fixturePort
+        if (fixtureResponse.isPresent()) {
+            args file(fixtureResponse.get()).absolutePath
+        }
+    }
+}
+
+tasks.register('run', JavaExec) {
+    group = 'application'
+    description = 'Launch RuneLite with the local StreamRS plugin.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.streamrs.StreamRsLauncher'
+    jvmArgs '-ea'
+    args '--developer-mode'
+    if (fixtureUrl.isPresent()) {
+        systemProperty 'streamrs.fixture.configUrl', fixtureUrl.get()
+    }
+    if (fixtureState.isPresent()) {
+        systemProperty 'streamrs.fixture.state', file(fixtureState.get()).absolutePath
+    }
+    doFirst {
+        if (fixtureConfig.isPresent()) {
+            throw new GradleException('Start the server with configStub -PfixtureConfig=... and launch RuneLite with run -PfixtureUrl=http://127.0.0.1:8765/config.')
+        }
+    }
+}

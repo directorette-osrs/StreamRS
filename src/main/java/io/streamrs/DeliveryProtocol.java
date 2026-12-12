@@ -1,0 +1,308 @@
+package io.streamrs;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import java.io.IOException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import okhttp3.MediaType;
+import okhttp3.MultipartBody;
+import okhttp3.RequestBody;
+
+final class DeliveryProtocol
+{
+    static final int MAX_RESPONSE_BYTES = 128 * 1024;
+    static final int MAX_SUBMISSION_BYTES = 4 * 1024 * 1024;
+    // Leave room for the observation (including up to 8 KiB of outputs), envelope, and multipart framing.
+    static final int MAX_SCREENSHOT_BYTES = MAX_SUBMISSION_BYTES - 16 * 1024;
+    private static final MediaType JSON = MediaType.get("application/json");
+    private static final MediaType PNG = MediaType.get("image/png");
+
+    private DeliveryProtocol()
+    {
+    }
+
+    static Batch prepare(EventConfig config, UUID participant, List<Record> pending, Instant time)
+    {
+        return prepare(config, participant, pending, time, UUID.randomUUID().toString());
+    }
+
+    static Batch prepare(EventConfig config, UUID participant, List<Record> pending, Instant time, String id)
+    {
+        JsonObject envelope = new JsonObject();
+        envelope.addProperty("schemaVersion", 1);
+        envelope.addProperty("submissionId", id);
+        envelope.addProperty("createdAt", time.toString());
+        envelope.addProperty("eventId", config.eventId);
+        envelope.addProperty("participantId", participant.toString());
+        envelope.addProperty("configNonce", config.nonce);
+        JsonArray messages = new JsonArray();
+        envelope.add("messages", messages);
+        List<Record> members = new ArrayList<>();
+        int bytes = Wire.bytes(envelope.toString()).length;
+        int images = 0;
+        for (Record record : pending)
+        {
+            int partOverhead = record.png == null ? 0 : 512;
+            if (record.awaitingScreenshot || members.size() == 64 || record.png != null && images == 2
+                || bytes + record.bytes + partOverhead + 1 > MAX_SUBMISSION_BYTES)
+            {
+                break;
+            }
+            messages.add(record.value);
+            members.add(record);
+            bytes += record.bytes + partOverhead + 1;
+            if (record.png != null)
+            {
+                images++;
+            }
+        }
+        if (members.isEmpty())
+        {
+            return null;
+        }
+        RequestBody body = RequestBody.create(JSON, Wire.bytes(envelope.toString()));
+        if (images != 0)
+        {
+            MultipartBody.Builder parts = new MultipartBody.Builder(id).setType(MultipartBody.FORM)
+                .addFormDataPart("submission", null, body);
+            for (Record record : members)
+            {
+                if (record.png != null)
+                {
+                    parts.addFormDataPart(record.attachmentId, "screenshot.png", RequestBody.create(PNG, record.png));
+                }
+            }
+            body = parts.build();
+        }
+        return new Batch(id, config.nonce, time, List.copyOf(members), body, images);
+    }
+
+    static ReceiptResponse receipts(Batch batch, byte[] bytes) throws IOException
+    {
+        JsonObject body = Wire.object(bytes, Set.of("status", "replacementConfig"));
+        Wire.keys(body, Set.of("schemaVersion", "submissionId", "receipts"), Set.of("status", "replacementConfig"));
+        Wire.integer(body.get("schemaVersion"), 1, 1);
+        Wire.require(batch.id.equals(Wire.string(body.get("submissionId"), 36)), "Incorrect submission ID");
+        var byId = new java.util.HashMap<String, String>();
+        for (JsonElement value : Wire.array(body.get("receipts"), batch.members.size(), batch.members.size()))
+        {
+            JsonObject receipt = Wire.object(value);
+            Wire.keys(receipt, Set.of("id", "result"), Set.of("code"));
+            String id = Wire.string(receipt.get("id"), 36);
+            String result = Wire.string(receipt.get("result"), 12);
+            Wire.require(Set.of("accepted", "duplicate", "retry", "rejected").contains(result)
+                && byId.putIfAbsent(id, result) == null, "Invalid or repeated receipt");
+            if (receipt.has("code"))
+            {
+                Wire.field(receipt.get("code"));
+            }
+        }
+        List<String> results = new ArrayList<>();
+        boolean pendingPermission = false;
+        boolean pendingObservation = false;
+        for (Record record : batch.members)
+        {
+            String result = byId.get(record.value.get("id").getAsString());
+            Wire.require(result != null, "Missing receipt");
+            if (record.permission)
+            {
+                Wire.require(!pendingPermission || result.equals("retry"), "Permission receipts are out of order");
+                pendingPermission |= result.equals("retry") || result.equals("rejected");
+            }
+            else if (record.observation)
+            {
+                Wire.require(!(pendingPermission || pendingObservation) || result.equals("retry"), "Observation receipts are out of order");
+                pendingObservation |= result.equals("retry");
+            }
+            results.add(result);
+        }
+        String status = null;
+        try
+        {
+            String candidate = body.has("status") ? Wire.string(body.get("status"), 800) : "";
+            if (!candidate.isBlank() && candidate.codePointCount(0, candidate.length()) <= 200
+                && candidate.codePoints().noneMatch(ch -> Character.isISOControl(ch)
+                    || Character.getType(ch) == Character.FORMAT))
+            {
+                status = candidate;
+            }
+        }
+        catch (IllegalArgumentException ignored)
+        {
+            // Optional status does not affect receipts or replacement config.
+        }
+        JsonElement replacement = body.get("replacementConfig");
+        return new ReceiptResponse(List.copyOf(results), status,
+            replacement != null && replacement.isJsonObject() ? Wire.bytes(replacement.toString()) : null);
+    }
+
+    static final class ReceiptResponse
+    {
+        final List<String> results;
+        final String status;
+        final byte[] replacement;
+
+        private ReceiptResponse(List<String> results, String status, byte[] replacement)
+        {
+            this.results = results;
+            this.status = status;
+            this.replacement = replacement;
+        }
+    }
+
+    static final class Record
+    {
+        final JsonObject value;
+        int bytes;
+        final long queuedAt;
+        final boolean permission;
+        final boolean observation;
+        final boolean heartbeat;
+        boolean awaitingScreenshot;
+        boolean attempted;
+        private byte[] png;
+        private String pngDigest;
+        private String attachmentId;
+
+        Record(JsonObject message, long queuedAt)
+        {
+            this.value = message;
+            this.bytes = Wire.bytes(message.toString()).length;
+            this.queuedAt = queuedAt;
+            String kind = message.get("kind").getAsString();
+            permission = kind.startsWith("permission_");
+            observation = kind.equals("observation");
+            heartbeat = kind.equals("heartbeat");
+        }
+
+        boolean hasScreenshot()
+        {
+            return png != null;
+        }
+
+        String attachmentId()
+        {
+            return attachmentId;
+        }
+
+        byte[] screenshot()
+        {
+            return png;
+        }
+
+        String screenshotDigest()
+        {
+            if (pngDigest == null)
+            {
+                pngDigest = Wire.digest(png);
+            }
+            return pngDigest;
+        }
+
+        void restoreScreenshot(String id, byte[] image, String digest)
+        {
+            attachmentId = id;
+            png = image;
+            pngDigest = digest;
+            bytes += image.length;
+        }
+
+        String id()
+        {
+            return value.get("id").getAsString();
+        }
+
+        boolean authorizedBy(LocalState.Approval approval)
+        {
+            if (!observation)
+            {
+                return permission || approval.permissions.containsValue(true);
+            }
+            ObservationType type = ObservationType.lookup(value.get("eventType").getAsString(), true);
+            if (!approval.allows(type.category))
+            {
+                return false;
+            }
+            for (JsonElement item : value.getAsJsonArray("evidence"))
+            {
+                ObservationType.EvidenceAction action =
+                    ObservationType.EvidenceAction.lookup(item.getAsJsonObject().get("kind").getAsString());
+                if (!approval.allows(action.category)
+                    || action.isContainer() && !approval.containerScope.contains(action.category))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void addEvidence(JsonObject evidence)
+        {
+            value.getAsJsonArray("evidence").add(evidence);
+            bytes = Wire.bytes(value.toString()).length + (png == null ? 0 : png.length);
+        }
+
+        void attachScreenshot(byte[] image)
+        {
+            png = image;
+            attachmentId = UUID.randomUUID().toString();
+            JsonObject manifest = new JsonObject();
+            manifest.addProperty("kind", "screenshot");
+            manifest.addProperty("attachmentId", attachmentId);
+            manifest.addProperty("contentType", "image/png");
+            manifest.addProperty("bytes", image.length);
+            addEvidence(manifest);
+        }
+
+        void removeScreenshot()
+        {
+            png = null;
+            pngDigest = null;
+            attachmentId = null;
+            JsonArray evidence = value.getAsJsonArray("evidence");
+            for (int index = 0; index < evidence.size(); index++)
+            {
+                if (evidence.get(index).getAsJsonObject().get("kind").getAsString().equals("screenshot"))
+                {
+                    evidence.remove(index);
+                    break;
+                }
+            }
+            bytes = Wire.bytes(value.toString()).length;
+        }
+    }
+
+    static final class Batch
+    {
+        final String id;
+        final String nonce;
+        final Instant createdAt;
+        final List<Record> members;
+        final RequestBody body;
+        final long bytes;
+        final int screenshots;
+
+        Batch(String id, String nonce, Instant createdAt, List<Record> members, RequestBody body, int screenshots)
+        {
+            this.id = id;
+            this.nonce = nonce;
+            this.createdAt = createdAt;
+            this.members = members;
+            this.body = body;
+            this.screenshots = screenshots;
+            try
+            {
+                bytes = body.contentLength();
+            }
+            catch (IOException error)
+            {
+                throw new java.io.UncheckedIOException(error);
+            }
+        }
+    }
+}

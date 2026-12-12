@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 1,
+  "eventId": "demo",
+  "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+  "configNonce": "bark-config-2",
+  "offeredCategories": ["game_messages"],
+  "rules": [
+    {
+      "id": "bark-tile",
+      "event": "game_message",
+      "where": [
+        {
+          "field": "text",
+          "op": "matches",
+          "value": "You've been awarded ([0-9]+) Anima-infused bark\\.",
+          "captures": {"quantity": 1}
+        }
+      ],
+      "output": [
+        {"field": "quantity", "path": ["bark", "quantity"]}
+      ]
+    }
+  ]
+}

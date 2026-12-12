@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 1,
+  "eventId": "demo",
+  "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+  "configNonce": "beta-evidence-1",
+  "offeredCategories": ["combat", "equipment", "inventory", "screenshots"],
+  "rules": [
+    {
+      "id": "hit-with-gear",
+      "event": "npc_hit",
+      "where": [
+        {"field": "npc_id", "op": "eq", "value": 2793},
+        {"field": "is_mine", "op": "eq", "value": true},
+        {"field": "amount", "op": "gt", "value": 0}
+      ],
+      "output": [
+        {"field": "npc_id", "path": ["npc_id"]},
+        {"field": "amount", "path": ["damage"]}
+      ],
+      "evidence": ["equipment"]
+    },
+    {
+      "id": "death-evidence",
+      "event": "actor_death",
+      "where": [{"field": "npc_id", "op": "eq", "value": 2793}],
+      "output": [{"field": "npc_index", "path": ["npc_index"]}],
+      "evidence": ["inventory", "screenshot", "watermark"]
+    },
+    {
+      "id": "death-gear",
+      "event": "actor_death",
+      "where": [{"field": "npc_id", "op": "eq", "value": 2793}],
+      "output": [],
+      "evidence": ["equipment", "screenshot"]
+    },
+    {
+      "id": "bronze-axe-equipped",
+      "event": "equipment_changed",
+      "where": [
+        {"field": "item_id", "op": "eq", "value": 1351},
+        {"field": "delta", "op": "gt", "value": 0}
+      ],
+      "output": [{"field": "item_id", "path": ["item_id"]}],
+      "evidence": ["equipment"]
+    },
+    {
+      "id": "first-oak-log",
+      "event": "inventory_changed",
+      "where": [
+        {"field": "item_id", "op": "eq", "value": 1521},
+        {"field": "count_before", "op": "eq", "value": 0},
+        {"field": "count_after", "op": "gte", "value": 1}
+      ],
+      "output": [{"field": "count_after", "path": ["count"]}],
+      "evidence": ["screenshot"]
+    }
+  ]
+}

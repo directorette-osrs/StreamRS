@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 1,
+  "eventId": "demo",
+  "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+  "configNonce": "alpha-smoke-1",
+  "offeredCategories": ["game_messages", "inventory", "equipment", "xp", "location", "combat", "loot"],
+  "rules": [
+    {
+      "id": "oak-message",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "eq", "value": "You get some oak logs."}],
+      "output": [{"field": "message_type", "path": ["message_type"]}]
+    },
+    {
+      "id": "yew-message",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "eq", "value": "You get some yew logs."}],
+      "output": [{"field": "message_type", "path": ["message_type"]}]
+    },
+    {
+      "id": "bark-award",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "matches", "value": "You've been awarded ([0-9]+) Anima-infused bark\\.", "captures": {"quantity": 1}}],
+      "output": [{"field": "quantity", "path": ["bark", "quantity"]}]
+    },
+    {
+      "id": "oak-inventory",
+      "event": "inventory_changed",
+      "where": [
+        {"field": "item_id", "op": "eq", "value": 1521},
+        {"field": "delta", "op": "gt", "value": 0}
+      ],
+      "output": [
+        {"field": "item_id", "path": ["item", "id"]},
+        {"field": "delta", "path": ["item", "added"]}
+      ]
+    },
+    {
+      "id": "equip-bronze-axe",
+      "event": "equipment_changed",
+      "where": [
+        {"field": "item_id", "op": "eq", "value": 1351},
+        {"field": "count_before", "op": "lte", "value": 0},
+        {"field": "count_after", "op": "gte", "value": 1}
+      ],
+      "output": [{"field": "item_id", "path": ["item_id"]}]
+    },
+    {
+      "id": "woodcutting-xp",
+      "event": "skill_xp",
+      "where": [{"field": "skill", "op": "eq", "value": "WOODCUTTING"}],
+      "output": [{"field": "xp_delta", "path": ["xp_gained"]}]
+    },
+    {
+      "id": "region-entry",
+      "event": "region_transition",
+      "where": [
+        {"field": "to_region_id", "op": "eq", "value": 12850},
+        {"field": "instanced", "op": "ne", "value": true}
+      ],
+      "output": [
+        {"field": "from_region_id", "path": ["region", "previous"]},
+        {"field": "to_region_id", "path": ["region", "current"]}
+      ]
+    },
+    {
+      "id": "instance-region-entry",
+      "event": "region_transition",
+      "where": [{"field": "instanced", "op": "eq", "value": true}],
+      "output": [
+        {"field": "from_region_id", "path": ["region", "previous"]},
+        {"field": "to_region_id", "path": ["region", "current"]},
+        {"field": "instanced", "path": ["instanced"]}
+      ]
+    },
+    {
+      "id": "local-hit",
+      "event": "npc_hit",
+      "where": [
+        {"field": "is_mine", "op": "eq", "value": true},
+        {"field": "amount", "op": "gte", "value": 1},
+        {"field": "amount", "op": "lt", "value": 100}
+      ],
+      "output": [
+        {"field": "npc_id", "path": ["npc", "id"]},
+        {"field": "npc_index", "path": ["npc", "index"]},
+        {"field": "world_view_id", "path": ["npc", "view"]},
+        {"field": "world", "path": ["world"]},
+        {"field": "tick", "path": ["tick"]},
+        {"field": "amount", "path": ["damage"]}
+      ]
+    },
+    {
+      "id": "nearby-death",
+      "event": "actor_death",
+      "where": [{"field": "npc_id", "op": "gt", "value": 0}],
+      "output": [
+        {"field": "npc_id", "path": ["npc", "id"]},
+        {"field": "npc_index", "path": ["npc", "index"]},
+        {"field": "world_view_id", "path": ["npc", "view"]},
+        {"field": "world", "path": ["world"]},
+        {"field": "tick", "path": ["tick"]}
+      ]
+    },
+    {
+      "id": "npc-loot",
+      "event": "npc_ground_loot",
+      "where": [{"field": "npc_id", "op": "gt", "value": 0}],
+      "output": [
+        {"field": "npc_id", "path": ["npc", "id"]},
+        {"field": "items", "path": ["loot"]}
+      ]
+    },
+    {
+      "id": "server-npc-loot",
+      "event": "server_npc_loot",
+      "where": [{"field": "npc_id", "op": "gt", "value": 0}],
+      "output": [
+        {"field": "npc_id", "path": ["npc", "id"]},
+        {"field": "items", "path": ["loot"]}
+      ]
+    }
+  ]
+}

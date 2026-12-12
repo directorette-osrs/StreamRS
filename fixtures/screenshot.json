@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 1,
+  "eventId": "demo",
+  "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+  "configNonce": "screenshot-smoke-1",
+  "offeredCategories": ["game_messages", "screenshots"],
+  "rules": [
+    {
+      "id": "oak-screenshot",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "eq", "value": "You get some oak logs."}],
+      "output": [{"field": "message_type", "path": ["message_type"]}],
+      "evidence": ["screenshot"]
+    }
+  ]
+}
