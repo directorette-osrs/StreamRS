@@ -51,6 +51,8 @@ The server rereads the file on each config request. Edit the file and choose **R
 
 Use [the Beta fixture](fixtures/beta.json) with the Windows launcher above. Enable StreamRS, sign into OSRS, then use **Review sharing** to approve combat, equipment, backpack, and screenshots. The consent dialog discloses full container snapshots when a config requests them. An approval for the Alpha change observations needs additional local review before StreamRS can send full snapshots.
 
+[Beta verification record](design/06-beta-verification.md)
+
 | Live exercise | Expected recorder output |
 | --- | --- |
 | Deal two positive hits on NPC 2793 (a cow) with different gear equipped | Each `hit-with-gear` observation carries the gear worn at the time of that hit. |
@@ -139,4 +141,4 @@ StreamRS keeps the dimensions of RuneLite's rendered frame when the PNG fits. Ea
 
 In RuneLite's **StreamRS** plugin settings, **Chat in screenshots** defaults to **Hide Split PMs**. You can also choose **Show All** or **Hide All**. The setting belongs to your RuneLite profile. Like Dink, StreamRS hides the selected chat widgets for the next frame and restores them after capture. RuneLite supplies the rendered frame, including in Stretched Mode. If a capture is omitted, the fixture logs `StreamRS screenshot omitted` with the reason and sends the observation alone. [Dink capture implementation](https://github.com/pajlads/DinkPlugin/blob/master/src/main/java/dinkplugin/util/Utils.java#L311-L324)
 
-The Beta fixture also exercises screenshot eligibility for selected NPC deaths and first acquisitions. Beta live acceptance remains open.
+The Beta fixture also exercises screenshot eligibility for selected NPC deaths and first acquisitions.
