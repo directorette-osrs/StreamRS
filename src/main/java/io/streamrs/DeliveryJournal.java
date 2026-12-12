@@ -2,6 +2,7 @@ package io.streamrs;
 
 import com.google.gson.JsonObject;
 import io.streamrs.DeliveryProtocol.Record;
+import io.streamrs.StreamRsConfig.ScreenshotChatVisibility;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -125,6 +126,7 @@ final class DeliveryJournal implements AutoCloseable
             }
             liveBlobs.add(id);
             entry.addProperty("pngDigest", record.screenshotDigest());
+            entry.addProperty("chatVisibility", record.screenshotVisibility().name());
         }
         entry.addProperty("digest", Wire.digest(Wire.bytes(entry.toString())));
         return entry;
@@ -165,7 +167,9 @@ final class DeliveryJournal implements AutoCloseable
                         Wire.require(png.length == bytes && Arrays.equals(png, 0, PNG_SIGNATURE.length,
                             PNG_SIGNATURE, 0, PNG_SIGNATURE.length) && pngDigest.equals(Wire.digest(png)),
                             "Damaged stored screenshot");
-                        record.restoreScreenshot(id, png, pngDigest);
+                        ScreenshotChatVisibility visibility = entry.has("chatVisibility")
+                            ? ScreenshotChatVisibility.valueOf(Wire.string(entry.get("chatVisibility"), 32)) : null;
+                        record.restoreScreenshot(id, png, pngDigest, visibility);
                     }
                     committedBlobs.add(id);
                 }

@@ -3,6 +3,7 @@ package io.streamrs;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.streamrs.StreamRsConfig.ScreenshotChatVisibility;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -168,6 +169,7 @@ final class DeliveryProtocol
         private byte[] png;
         private String pngDigest;
         private String attachmentId;
+        private ScreenshotChatVisibility screenshotVisibility;
 
         Record(JsonObject message, long queuedAt)
         {
@@ -195,6 +197,11 @@ final class DeliveryProtocol
             return png;
         }
 
+        ScreenshotChatVisibility screenshotVisibility()
+        {
+            return screenshotVisibility;
+        }
+
         String screenshotDigest()
         {
             if (pngDigest == null)
@@ -204,11 +211,12 @@ final class DeliveryProtocol
             return pngDigest;
         }
 
-        void restoreScreenshot(String id, byte[] image, String digest)
+        void restoreScreenshot(String id, byte[] image, String digest, ScreenshotChatVisibility visibility)
         {
             attachmentId = id;
             png = image;
             pngDigest = digest;
+            screenshotVisibility = visibility;
             bytes += image.length;
         }
 
@@ -247,9 +255,10 @@ final class DeliveryProtocol
             bytes = Wire.bytes(value.toString()).length + (png == null ? 0 : png.length);
         }
 
-        void attachScreenshot(byte[] image)
+        void attachScreenshot(byte[] image, ScreenshotChatVisibility visibility)
         {
             png = image;
+            screenshotVisibility = visibility;
             attachmentId = UUID.randomUUID().toString();
             JsonObject manifest = new JsonObject();
             manifest.addProperty("kind", "screenshot");
@@ -263,6 +272,7 @@ final class DeliveryProtocol
         {
             png = null;
             pngDigest = null;
+            screenshotVisibility = null;
             attachmentId = null;
             JsonArray evidence = value.getAsJsonArray("evidence");
             for (int index = 0; index < evidence.size(); index++)

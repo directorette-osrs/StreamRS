@@ -132,6 +132,8 @@ final class StreamRsPanel extends PluginPanel
             if (visible)
             {
                 button.setText((view.approval.allows(category) ? "Block " : "Allow ") + categoryLabel(category));
+                button.setToolTipText(view.approval.containerScope.contains(category)
+                    ? "Includes full slot, item ID, and quantity snapshots for eligible matches." : null);
             }
         }
         stop.setEnabled(view.approval != null);
@@ -158,7 +160,8 @@ final class StreamRsPanel extends PluginPanel
         }
         description.append("\nThe server can change rules within allowed categories. It receives your initial "
             + "permissions and each change. Queued observations, permission notices, and attachments are stored "
-            + "on this device and may be sent after RuneLite restarts, while this account's approval is still valid.");
+            + "on this device and may be sent after RuneLite restarts, while this account's approval is still valid. "
+            + "Periodic check-ins send the plugin version and the active config ID.");
         if (!view.offered.containerEvidence.isEmpty())
         {
             description.append("\n\nFull snapshots can include every occupied slot, item ID, and quantity in: ")

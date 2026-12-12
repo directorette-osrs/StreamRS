@@ -1471,6 +1471,81 @@ public class StreamSessionTest
     }
 
     @Test
+    public void betaActivatesApprovedCategoryAndSupersedesOnlyUnsentHeartbeat() throws Exception
+    {
+        startFixtureSession();
+        String initial = oakConfig("before", UPLOAD).replace("[\"game_messages\"]", "[\"game_messages\",\"combat\"]");
+        load(initial, CONFIG, "before");
+        approve();
+        flush();
+        take();
+        String replacement = initial.replace("\"before\"", "\"after\"");
+        replacement = replacement.substring(0, replacement.indexOf("\"rules\"")) + "\"rules\":["
+            + "{\"id\":\"new-combat\",\"event\":\"actor_death\","
+            + "\"where\":[{\"field\":\"npc_id\",\"op\":\"eq\",\"value\":2793}],\"output\":[]}]}";
+        final String next = replacement;
+        time.advance(Duration.ofSeconds(61));
+        session.pump();
+        assertEquals(1, session.view().queueDepth);
+        // Use GET to supersede a heartbeat still in its batching window.
+        load(initial.replace("\"before\"", "\"intermediate\""), CONFIG, "intermediate");
+        assertEquals(0, session.view().queueDepth);
+        recorder.responseBody = body -> optional(body, "replacementConfig", next);
+        observe("SPAM", OAK);
+        flush();
+        assertEquals("intermediate", take().envelope.get("configNonce").getAsString());
+        assertEquals("after", session.view().active.nonce);
+        assertFalse(session.view().pending);
+        JsonObject death = new JsonObject();
+        death.addProperty("npc_id", 2793);
+        session.observe(42L, ObservationType.ACTOR_DEATH, death);
+        flush();
+        Post observation = take();
+        assertEquals("after", observation.envelope.get("configNonce").getAsString());
+        assertEquals("new-combat", messages(observation, "observation").get(0)
+            .getAsJsonArray("matchingRuleIds").get(0).getAsString());
+
+        recorder.loseNextAcknowledgment = true;
+        time.advance(Duration.ofSeconds(61));
+        session.pump();
+        flush();
+        Post heartbeat = take();
+        time.advance(Duration.ofSeconds(61));
+        session.pump();
+        Post retry = take();
+        assertEquals(1, messages(heartbeat, "heartbeat").size());
+        assertEquals(1, messages(retry, "heartbeat").size());
+        assertEquals(heartbeat.digest, retry.digest);
+    }
+
+    @Test
+    public void betaReportsDamagedAttachmentsAndReplaysOtherEligibleRecords() throws Exception
+    {
+        startFixtureSession();
+        load(screenshotConfig(), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
+        approve();
+        flush();
+        take();
+        byte[] png = RuneLiteScreenshot.encode(evidenceFrame(false, false, 64, 64));
+        session.observe(42L, "SPAM", OAK, (mode, allowed, done) -> done.accept(png));
+        observe("SPAM", OAK);
+        session.suspend();
+        Path store = directory.resolve("streamrs-delivery");
+        try (var files = Files.list(store))
+        {
+            Path blob = files.filter(path -> path.toString().endsWith(".png")).findFirst().orElseThrow();
+            Files.write(blob, new byte[] {1});
+        }
+        restartFixture(42L);
+        assertTrue(session.view().status.contains("damaged"));
+        flush();
+        Post restored = take();
+        assertEquals(1, messages(restored, "observation").size());
+        assertTrue(restored.screenshots.isEmpty());
+        assertEquals(1, session.view().dropped);
+    }
+
+    @Test
     public void betaRecoversCommittedStateAroundInterruptedWriteAndPurge() throws Exception
     {
         startFixtureSession();

@@ -161,11 +161,19 @@ final class StreamSession
         try
         {
             journal.open();
-            storeOpen = true;
             store.reload();
+            storeOpen = true;
         }
         catch (IOException | IllegalArgumentException e)
         {
+            try
+            {
+                journal.close();
+            }
+            catch (IOException closeError)
+            {
+                e.addSuppressed(closeError);
+            }
             storageFailed = true;
             storageStatus = "Could not open the local delivery queue. Sharing is paused.";
             diagnostics.accept(storageStatus);
@@ -896,7 +904,7 @@ final class StreamSession
     private synchronized boolean screenshotAllowed(PendingScreenshot capture)
     {
         Approval approval = approval(active);
-        return capture.record.awaitingScreenshot && capture.config == active && capture.session == sessionId
+        return !storageFailed && capture.record.awaitingScreenshot && capture.config == active && capture.session == sessionId
             && approval != null && approval.sequence == capture.permission && approval.allows(ObservationType.SCREENSHOTS)
             && partition(active) == capture.partition && !capture.partition.reapprove
             && ticker.getAsLong() - capture.record.queuedAt < SCREENSHOT_DEADLINE;
@@ -917,7 +925,7 @@ final class StreamSession
             && capture.record.bytes + image.length + 2048 <= DeliveryProtocol.MAX_SUBMISSION_BYTES
             && queueBytes() + image.length + 256 <= MAX_OBSERVATION_BYTES)
         {
-            capture.record.attachScreenshot(image);
+            capture.record.attachScreenshot(image, screenshotVisibility);
         }
         else
         {
@@ -995,6 +1003,7 @@ final class StreamSession
                 {
                     stopped.add(fields[0]);
                     revocations.put(fields[0], fence);
+                    noteStorageIssue("An interrupted revocation was enforced. Review sharing to resume.");
                 }
             }
         }
@@ -1008,6 +1017,11 @@ final class StreamSession
         for (var saved : store.queues().entrySet())
         {
             String key = saved.getKey();
+            if (!key.matches("[A-Za-z0-9_-]{43}"))
+            {
+                noteStorageIssue("An invalid local delivery binding was discarded.");
+                continue;
+            }
             Approval approval = store.approval(key);
             if (approval == null || !approval.selection.equals(store.selection()) || !approval.validAt(clock.instant())
                 || stopped.contains(key))
@@ -1047,7 +1061,11 @@ final class StreamSession
         Wire.require(Long.toString(approval.sequence).equals(Wire.string(saved.get("permissionSeq"), 16)),
             "Stored permission revision does not match its notice stream");
         Partition partition = new Partition(approval, owner, selected, event, receiver);
-        partition.reapprove = store.requiresReview(key);
+        if (saved.has("requiresReview"))
+        {
+            Wire.require(saved.getAsJsonPrimitive("requiresReview").isBoolean(), "Invalid review state");
+        }
+        partition.reapprove = store.requiresReview(key) || saved.has("requiresReview") && saved.get("requiresReview").getAsBoolean();
         Set<String> ids = new HashSet<>();
         int bytes = queueBytes();
         int count = queuedCount();
@@ -1062,6 +1080,16 @@ final class StreamSession
                 if (!record.authorizedBy(approval))
                 {
                     continue;
+                }
+                if (record.hasScreenshot() && record.screenshotVisibility() != screenshotVisibility)
+                {
+                    screenshotsOmitted++;
+                    if (record.attempted)
+                    {
+                        dropped++;
+                        continue;
+                    }
+                    record.removeScreenshot();
                 }
                 if (record.heartbeat && !record.attempted && active != null
                     && !active.nonce.equals(Wire.token(record.value.get("configNonce"))))
@@ -1167,6 +1195,7 @@ final class StreamSession
                 saved.addProperty("uploadUrl", partition.receiver);
                 saved.addProperty("participant", partition.approval.participant.toString());
                 saved.addProperty("permissionSeq", Long.toString(partition.approval.sequence));
+                saved.addProperty("requiresReview", partition.reapprove);
                 JsonArray records = new JsonArray();
                 for (Record record : partition.records)
                 {
@@ -1188,12 +1217,13 @@ final class StreamSession
                 snapshots.put(key, Base64.getEncoder().encodeToString(Wire.bytes(saved.toString())));
             }
             store.commitDelivery(snapshots, binding, approval, review, config);
+            boolean resolvedRevocation = approval != null && revocations.containsKey(binding);
             if (approval != null)
             {
                 stopped.remove(binding);
                 revocations.remove(binding);
             }
-            if (storageFailed)
+            if (storageFailed || resolvedRevocation)
             {
                 storageStatus = "";
             }
