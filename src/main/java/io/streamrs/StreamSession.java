@@ -1569,7 +1569,7 @@ final class StreamSession
             screenshotHour.charge(elapsed, batch.screenshots);
         }
         Request request = new Request.Builder().url(active.uploadUrl.toASCIIString())
-            .header("Accept", "application/json").post(batch.body).build();
+            .header("Accept", "application/json").post(batch.bodyForAttempt()).build();
         upload = http.newCall(request);
         dispatch(upload, partition, batch, activationGeneration, configUrl);
     }

@@ -14,6 +14,7 @@ import java.util.UUID;
 import okhttp3.MediaType;
 import okhttp3.MultipartBody;
 import okhttp3.RequestBody;
+import okio.BufferedSink;
 
 final class DeliveryProtocol
 {
@@ -342,7 +343,7 @@ final class DeliveryProtocol
         final String nonce;
         final Instant createdAt;
         final List<Record> members;
-        final RequestBody body;
+        private final RequestBody body;
         final long bytes;
         final int screenshots;
 
@@ -362,6 +363,38 @@ final class DeliveryProtocol
             {
                 throw new java.io.UncheckedIOException(error);
             }
+        }
+
+        RequestBody bodyForAttempt()
+        {
+            // Block OkHttp follow-ups for this attempt. The uploader charges and dispatches a fresh
+            // wrapper when it explicitly retries the same immutable batch.
+            return new RequestBody()
+            {
+                @Override
+                public MediaType contentType()
+                {
+                    return body.contentType();
+                }
+
+                @Override
+                public long contentLength()
+                {
+                    return bytes;
+                }
+
+                @Override
+                public boolean isOneShot()
+                {
+                    return true;
+                }
+
+                @Override
+                public void writeTo(BufferedSink sink) throws IOException
+                {
+                    body.writeTo(sink);
+                }
+            };
         }
     }
 }
