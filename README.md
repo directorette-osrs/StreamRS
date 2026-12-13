@@ -1,6 +1,6 @@
 # StreamRS
 
-StreamRS is a read-only, remotely configurable filter for RuneLite gameplay events. The server selects supported events, predicates, and output fields, and can request eligible evidence such as a screenshot. The plugin posts matching observations to the configured webhook URL the player approves. The server handles debouncing, correlation, scoring, and onward notifications. The [roadmap](RUNELITE-ROADMAP.md) describes the milestones, and the [consumer contract](design/03-consumer-integration-contract.md) defines the protocol.
+StreamRS is a read-only, remotely configurable filter for RuneLite gameplay events. The server selects supported events, predicates, and reporting callbacks. A rule can send a matching observation, request eligible evidence, or report a windowed summary. The plugin uses the webhook URL the player approves. The server handles debouncing, correlation, scoring, and onward notifications. [Roadmap](RUNELITE-ROADMAP.md) · [Config reference](design/07-rc-config-reference.md) · [Consumer contract](design/03-consumer-integration-contract.md)
 
 ## Run the development client
 
@@ -9,9 +9,8 @@ Use JDK 11. The build targets RuneLite **1.13.10**. Use `-PruneliteVersion=<vers
 | Command | What it does |
 | --- | --- |
 | `.\gradlew.bat test` | Runs the config, consent, and HTTP recorder integration tests. |
-| `.\gradlew.bat run` | Launches the development client with StreamRS installed. Enable StreamRS in the plugin list, then open its sidebar. |
 | `configStub` Gradle task | Serves a JSON config, records POSTs, and saves screenshot attachments from a standalone loopback process. |
-| `run` Gradle task with `-PfixtureUrl` | Connects the developer client to the standalone fixture server. |
+| `run` Gradle task | Launches the development client with StreamRS installed. The filtered command below connects it to the fixture. |
 
 On macOS and Linux, use `./gradlew`. To build against an existing RuneLite launcher cache, add `-PruneliteCache=<absolute path to repository2>`. The cache must contain the client, runtime API, and injected client JARs for the selected version.
 
@@ -47,6 +46,14 @@ Launch RuneLite in a second terminal. Its StreamRS sidebar starts with the speci
 
 The server rereads the file on each config request. Edit the file and choose **Refresh config** in the sidebar. Use a new `configNonce` when the contents change. To serve a different file or restart the server after a code change, press **Ctrl+C** in the server terminal and confirm with **Y** if prompted. Rerun the server command and refresh in RuneLite. If you use `-PfixturePort=8766`, match that port in both the config's `uploadUrl` and RuneLite's `-PfixtureUrl`. Watch the server terminal for POSTs and saved screenshot paths. RuneLite queues authorized uploads locally during a receiver outage within its delivery limits. Pass the same `-PfixtureState=<directory>` and `-PfixtureUrl` to replay that developer queue after restarting RuneLite. [Oak fixture](fixtures/oak.json) · [Bark fixture](fixtures/bark.json)
 
+## Release candidate verification
+
+Use `fixtures/rc-reference.json` with the two-terminal launch above. To start with a clean RuneLite installation directory, create an empty directory and pass `-PruneliteHome=<directory>` to the `run` task. This overrides RuneLite's home for that launch while `-PruneliteCache` still supplies the installed client JARs. Use a fresh `-PfixtureState=<directory>` to test clean StreamRS consent. Reuse both paths when checking restart or expiry.
+
+For a live run with an existing RuneLite login setup, omit `-PruneliteHome` and use a dedicated `-PfixtureState` directory. Log into the game in the Gradle-launched client. RuneLite provides a Jagex account panel in developer mode if the client needs its initial login setup. [RuneLite Jagex account setup](https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts)
+
+For a response update, pass `-PfixtureResponse=build/rc-response.json` to the server and initialize the file to `{}` before starting it. In RuneLite, approve the offered scope and chop an oak. After the recorder shows `oak-message`, copy `fixtures/rc-replacement-response.json` to `build/rc-response.json`. The next submission or heartbeat triggers the response. Look for an `active` config receipt with `candidateConfigNonce` and `activeConfigNonce` both set to `rc-reference-2`. Chop an oak again and then a willow. The replacement only reports `willow-message` and requests a screenshot when screenshots are allowed and capture budget is available. [Config reference](design/07-rc-config-reference.md) · [Review and verification](design/08-rc-review.md)
+
 ## Beta loopback verification
 
 Use [the Beta fixture](fixtures/beta.json) with the Windows launcher above. Enable StreamRS, sign into OSRS, then use **Review sharing** to approve combat, equipment, backpack, and screenshots. The consent dialog discloses full container snapshots when a config requests them. An approval for the Alpha change observations needs additional local review before StreamRS can send full snapshots.
@@ -69,7 +76,7 @@ Run the replay tests with `./gradlew test --tests io.streamrs.StreamSessionTest`
 
 To exercise the filters with live gameplay, follow the two-terminal launch above and serve `fixtures/smoke.json`.
 
-Enable StreamRS and log into OSRS. PowerShell prints `StreamRS config loaded` when the config is active. The fixture automatically approves all offered categories when the prefilled config URL and its receiver are on localhost. Wait for the `permission_snapshot` POST, then try an action from the table. Each observation carries the rule ID, even if the recorder has already announced that tile. Use the sidebar to block categories or stop sharing during the run. A config with a different URL or a remote receiver requires **Review sharing**.
+Enable StreamRS and log into OSRS. PowerShell prints `StreamRS config loaded` when the config is active. The fixture automatically approves eligible categories when the prefilled config URL and its receiver are on localhost. Wait for the `permission_snapshot` POST, then try an action from the table. Each observation carries the matching rule IDs. Use the sidebar to block categories or stop sharing during the run. A config with a different URL or a remote receiver requires **Review sharing**.
 
 | Rule | Live action and expected output |
 | --- | --- |
@@ -129,7 +136,7 @@ Example config for an organizer serving JSON over HTTPS.
 }
 ~~~
 
-The tests switch to a second rule that extracts a bark quantity into a different payload. The recorder uses a test sink for bingo announcements and simulates a lost acknowledgment. The standard plugin uses HTTPS for both exchanges.
+The tests switch to a second rule that extracts a bark quantity into a different payload. The recorder can simulate a lost acknowledgment. The standard plugin uses HTTPS for both exchanges.
 
 ## Screenshot smoke test
 
