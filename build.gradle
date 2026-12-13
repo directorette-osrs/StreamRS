@@ -3,7 +3,9 @@ plugins {
 }
 
 group = 'io.streamrs'
-version = '0.2.0-SNAPSHOT'
+def releaseProperties = new Properties()
+file('src/main/resources/io/streamrs/release.properties').withInputStream { releaseProperties.load(it) }
+version = releaseProperties.getProperty('version')
 
 def runeLiteVersion = providers.gradleProperty('runeliteVersion').getOrElse('1.13.10')
 def launcherCache = providers.gradleProperty('runeliteCache')
@@ -66,6 +68,7 @@ def fixturePort = providers.gradleProperty('fixturePort').getOrElse('8765')
 def fixtureUrl = providers.gradleProperty('fixtureUrl')
 def fixtureResponse = providers.gradleProperty('fixtureResponse')
 def fixtureState = providers.gradleProperty('fixtureState')
+def runeLiteHome = providers.gradleProperty('runeliteHome')
 
 tasks.register('configStub', JavaExec) {
     group = 'application'
@@ -95,6 +98,9 @@ tasks.register('run', JavaExec) {
     }
     if (fixtureState.isPresent()) {
         systemProperty 'streamrs.fixture.state', file(fixtureState.get()).absolutePath
+    }
+    if (runeLiteHome.isPresent()) {
+        systemProperty 'user.home', file(runeLiteHome.get()).absolutePath
     }
     doFirst {
         if (fixtureConfig.isPresent()) {

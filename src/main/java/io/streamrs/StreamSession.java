@@ -46,9 +46,11 @@ final class StreamSession
     private static final long SCREENSHOT_DEADLINE = TimeUnit.SECONDS.toNanos(1);
     private static final int MAX_RECORDS = 1024;
     private static final int PERMISSION_RESERVE = 128;
+    private static final int CONFIG_RECEIPT_RESERVE = 16;
+    private static final int CONFIG_RECEIPT_HISTORY = 256;
     private static final int MAX_OBSERVATION_BYTES = 32 * 1024 * 1024 - 512 * 1024;
     private static final int MAX_QUEUE_BYTES = 32 * 1024 * 1024;
-    private static final String PLUGIN_VERSION = "0.2.0-SNAPSHOT";
+    private static final String PLUGIN_VERSION = java.util.ResourceBundle.getBundle("io.streamrs.release").getString("version");
 
     private final LocalState store;
     private final DeliveryJournal journal;
@@ -63,6 +65,7 @@ final class StreamSession
     private final Set<String> stopped = new HashSet<>();
     private final Map<String, String> revocations = new HashMap<>();
     private final Map<String, String> knownNonces = new java.util.LinkedHashMap<>();
+    private final ReportingAggregates aggregates = new ReportingAggregates();
     private final Window observations = new Window(MINUTE, 180);
     private final Window attempts = new Window(MINUTE, 60);
     private final Window outbound = new Window(HOUR, 16 * 1024 * 1024);
@@ -74,8 +77,10 @@ final class StreamSession
     private PendingScreenshot pendingScreenshot;
     private URI configUrl;
     private EventConfig active;
+    private byte[] activeConfigToSave;
     private EventConfig pending;
     private byte[] pendingBytes;
+    private Long pendingReceiptAccount;
     private Call fetch;
     private Call upload;
     private Long account;
@@ -84,6 +89,7 @@ final class StreamSession
     private long sequence;
     private long activationGeneration;
     private long dropped;
+    private long aggregateSummariesDropped;
     private long screenshotsOmitted;
     private long configFailures;
     private long admitted;
@@ -123,14 +129,14 @@ final class StreamSession
         this.diagnostics = diagnostics;
     }
 
-    static StreamSession production(LocalState store)
+    static StreamSession production(LocalState store, OkHttpClient runeLiteHttp)
     {
-        return scheduled(store, httpClient().build(), Wire::endpoint, false, null, message -> {});
+        return scheduled(store, httpClient(runeLiteHttp.newBuilder()).build(), Wire::endpoint, false, null, message -> {});
     }
 
-    static OkHttpClient.Builder httpClient()
+    static OkHttpClient.Builder httpClient(OkHttpClient.Builder builder)
     {
-        return new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        return builder.cache(null).followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(15, TimeUnit.SECONDS);
     }
 
@@ -181,8 +187,10 @@ final class StreamSession
         }
         configUrl = null;
         active = null;
+        activeConfigToSave = null;
         pending = null;
         pendingBytes = null;
+        pendingReceiptAccount = null;
         knownNonces.clear();
         stopped.clear();
         revocations.clear();
@@ -197,7 +205,7 @@ final class StreamSession
                 byte[] bytes = store.cachedConfig();
                 if (bytes.length > 0)
                 {
-                    active = parseConfig(bytes, configUrl);
+                    active = parseConfig(bytes, configUrl, configUrl);
                     knownNonces.put(active.nonce, active.fingerprint);
                 }
             }
@@ -214,6 +222,7 @@ final class StreamSession
 
     synchronized void suspend()
     {
+        finishCurrentAggregates(active, clock.instant());
         running = false;
         cancelFetch();
         cancelUpload();
@@ -265,6 +274,7 @@ final class StreamSession
             discardPartitions();
             stopped.clear();
             revocations.clear();
+            activeConfigToSave = null;
             deliveryDirty = true;
             persist();
             knownNonces.clear();
@@ -273,6 +283,7 @@ final class StreamSession
             activationGeneration++;
             pending = null;
             pendingBytes = null;
+            pendingReceiptAccount = null;
             status = "";
         }
         refresh();
@@ -303,7 +314,7 @@ final class StreamSession
                 try (Response closeable = response)
                 {
                     byte[] bytes = readJson(closeable, EventConfig.MAX_CONFIG_BYTES);
-                    finishFetch(call, parseConfig(bytes, call.request().url().uri()), bytes, null);
+                    finishFetch(call, parseConfig(bytes, call.request().url().uri(), closeable.request().url().uri()), bytes, null);
                 }
                 catch (IOException | IllegalArgumentException e)
                 {
@@ -313,12 +324,14 @@ final class StreamSession
         });
     }
 
-    private EventConfig parseConfig(byte[] bytes, URI source) throws IOException
+    private EventConfig parseConfig(byte[] bytes, URI selected, URI source) throws IOException
     {
-        EventConfig config = EventConfig.parse(bytes, endpoint, expandedCatalog);
-        Wire.require(isLoopback(source) || config.containerEvidence.isEmpty()
-            && !config.categories.contains(ObservationType.SCREENSHOTS), "Evidence configs require a loopback source");
-        return config;
+        return EventConfig.parse(bytes, endpoint, allowsExpandedCatalog(selected, source));
+    }
+
+    private boolean allowsExpandedCatalog(URI selected, URI peer)
+    {
+        return expandedCatalog && selected != null && Wire.isLoopback(selected) && Wire.isLoopback(peer);
     }
 
     private synchronized void finishFetch(Call call, EventConfig config, byte[] bytes, String failure)
@@ -336,9 +349,10 @@ final class StreamSession
             return;
         }
         applyConfig(config, bytes, true);
+        persist();
     }
 
-    private void applyConfig(EventConfig config, byte[] bytes, boolean refresh)
+    private ConfigOutcome applyConfig(EventConfig config, byte[] bytes, boolean refresh)
     {
         String prior = active != null && active.nonce.equals(config.nonce)
             ? active.fingerprint : knownNonces.get(config.nonce);
@@ -347,7 +361,7 @@ final class StreamSession
             configFailures++;
             status = "The event reused a config nonce with different rules.";
             diagnostics.accept(status);
-            return;
+            return ConfigOutcome.NONCE_CONFLICT;
         }
         if (active != null && active.nonce.equals(config.nonce))
         {
@@ -356,7 +370,7 @@ final class StreamSession
                 status = pending == null ? "" : "Review sharing to authorize the pending config.";
                 resumePausedPartition();
             }
-            return;
+            return ConfigOutcome.ACTIVE;
         }
         // Retain a bounded history of nonce fingerprints for this selected URL.
         if (prior == null && knownNonces.size() >= 256)
@@ -369,21 +383,32 @@ final class StreamSession
             Approval approval = approval(active);
             Set<String> reviewed = approval == null ? active.categories : approval.permissions.keySet();
             Set<String> containers = approval == null ? active.containerEvidence : approval.containerScope;
-            if (!sameReceiver(active, config) || !reviewed.containsAll(config.categories)
+            boolean sameBinding = sameReceiver(active, config);
+            if (!sameBinding || !reviewed.containsAll(config.categories)
                 || !containers.containsAll(config.containerEvidence))
             {
-                pending = config;
-                pendingBytes = bytes;
-                status = !sameReceiver(active, config) ? "The event is requesting approval for a new receiver or event ID."
+                if (pending == null || !pending.fingerprint.equals(config.fingerprint))
+                {
+                    pending = config;
+                    pendingBytes = bytes;
+                    pendingReceiptAccount = null;
+                }
+                if (!refresh)
+                {
+                    pendingReceiptAccount = account;
+                }
+                status = !sameBinding ? "The event is requesting approval for a new receiver or event ID."
                     : "The event is requesting approval for additional sharing categories or evidence.";
                 diagnostics.accept(status);
-                return;
+                return sameBinding ? ConfigOutcome.PENDING_SCOPE : ConfigOutcome.PENDING_BINDING;
             }
         }
-        cache(bytes);
+        activeConfigToSave = bytes;
+        status = "";
         activate(config);
         pending = null;
         pendingBytes = null;
+        pendingReceiptAccount = null;
         resumePausedPartition();
         diagnostics.accept("config loaded (" + config.nonce + ").");
         approveFixtureIfNeeded();
@@ -399,6 +424,7 @@ final class StreamSession
                     : "sharing is off. Select Review sharing to approve categories.");
             }
         }
+        return ConfigOutcome.ACTIVE;
     }
 
     private void resumePausedPartition()
@@ -412,6 +438,11 @@ final class StreamSession
 
     private void activate(EventConfig config)
     {
+        if (active != null && sameReceiver(active, config))
+        {
+            finishCurrentAggregates(config, clock.instant());
+        }
+        aggregates.clear();
         active = config;
         activationGeneration++;
         for (Partition partition : partitions.values())
@@ -422,19 +453,6 @@ final class StreamSession
             partition.heartbeatAt = ticker.getAsLong() + MINUTE;
         }
         deliveryDirty = true;
-    }
-
-    private void cache(byte[] bytes)
-    {
-        try
-        {
-            store.cacheConfig(bytes);
-            status = "";
-        }
-        catch (IOException e)
-        {
-            status = "Config loaded for this session. It could not be saved.";
-        }
     }
 
     private static boolean sameReceiver(EventConfig left, EventConfig right)
@@ -452,7 +470,9 @@ final class StreamSession
         accountName = name;
         if (!java.util.Objects.equals(account, key))
         {
+            finishCurrentAggregates(active, clock.instant());
             cancelUpload();
+            aggregates.clear();
             account = key;
             sessionId = key == null ? null : UUID.randomUUID();
             sequence = 0;
@@ -470,13 +490,7 @@ final class StreamSession
     private boolean isLocalFixture(EventConfig config)
     {
         return automaticFixtureUrl != null && automaticFixtureUrl.equals(configUrl)
-            && isLoopback(configUrl) && isLoopback(config.uploadUrl);
-    }
-
-    private static boolean isLoopback(URI url)
-    {
-        String host = url.getHost();
-        return "127.0.0.1".equals(host) || "[::1]".equals(host);
+            && Wire.isLoopback(configUrl) && Wire.isLoopback(config.uploadUrl);
     }
 
     private void approveFixtureIfNeeded()
@@ -505,7 +519,8 @@ final class StreamSession
         long retryMillis = partition == null || partition.failures == 0 ? 0
             : TimeUnit.NANOSECONDS.toMillis(Math.max(0, partition.retryAt - now));
         return new View(urlText(configUrl), offered, active, account, accountName,
-            approval, reapprove, pending != null, storageStatus.isEmpty() ? status : storageStatus, dropped, screenshotsOmitted,
+            approval, reapprove, pending != null, storageStatus.isEmpty() ? status : storageStatus,
+            dropped, aggregateSummariesDropped, screenshotsOmitted,
             configFailures, admitted, submissionAttempts, submittedBytes, queueDepth, oldestSeconds, retryMillis,
             lastAcknowledgment);
     }
@@ -532,6 +547,8 @@ final class StreamSession
         Map<String, Partition> previousPartitions = new HashMap<>(partitions);
         Partition old = partitions.get(key);
         boolean replacesBinding = active != null && !sameReceiver(active, offered);
+        boolean windowsStillApproved = !replacesBinding && !storageFailed && approval(active) != null
+            && old != null && !old.reapprove;
         if (replacesBinding)
         {
             partitions.clear();
@@ -541,15 +558,21 @@ final class StreamSession
             && !stopped.contains(key))
         {
             partition.records.addAll(old.records);
+            partition.configReceipts.addAll(old.configReceipts);
         }
         if (previous != null && previous.validAt(clock.instant()) && previous.selection.equals(store.selection())
             && previous.permissions.keySet().stream().anyMatch(category -> previous.allows(category) && !next.allows(category)))
         {
             fenceRevocation(key, previous);
+            purgeAggregateGaps(partition);
         }
         partitions.put(key, partition);
         purgeObservations(partition);
         snapshot(partition);
+        if (pending != null && account.equals(pendingReceiptAccount) && !partition.reapprove)
+        {
+            enqueueConfigReceipt(partition, pending.nonce, pending.nonce, ConfigOutcome.ACTIVE);
+        }
         if (!persist(key, next, partition.reapprove, pendingBytes))
         {
             partitions.clear();
@@ -560,11 +583,20 @@ final class StreamSession
         {
             previousPartitions.values().forEach(this::countDiscarded);
         }
+        if (!windowsStillApproved || !previous.validAt(clock.instant()))
+        {
+            aggregates.clear();
+        }
+        else
+        {
+            aggregates.retainAllowed(next);
+        }
         if (pending != null)
         {
             activate(pending);
             pending = null;
             pendingBytes = null;
+            pendingReceiptAccount = null;
         }
         if (!partition.reapprove)
         {
@@ -614,14 +646,18 @@ final class StreamSession
         {
             partition = new Partition(next, active);
             partition.records.addAll(previous.records);
+            partition.configReceipts.addAll(previous.configReceipts);
             partition.heartbeatAt = previous.heartbeatAt;
             partition.gap = previous.gap;
+            partition.aggregateGap = previous.aggregateGap;
             partition.omitted = previous.omitted;
             partitions.put(key, partition);
         }
         partition.approval = next;
         if (!allowed)
         {
+            aggregates.retainAllowed(next);
+            purgeAggregateGaps(partition);
             purgeObservations(partition);
         }
         JsonObject change = Wire.message("permission_change", clock.instant());
@@ -652,6 +688,7 @@ final class StreamSession
         String key = key(active);
         Approval previous = store.approval(key);
         cancelUpload();
+        aggregates.clear();
         fenceRevocation(key, previous);
         countDiscarded(partitions.remove(key));
         deliveryDirty = true;
@@ -688,7 +725,14 @@ final class StreamSession
         return approval != null && approval.selection.equals(store.selection()) && approval.validAt(clock.instant())
             && approval.permissions.keySet().containsAll(config.categories)
             && approval.containerScope.containsAll(config.containerEvidence)
+            && supportsStoredApproval(approval, config.uploadUrl)
             ? approval : null;
+    }
+
+    private boolean supportsStoredApproval(Approval approval, URI receiver)
+    {
+        return approval.permissions.size() == 1 && approval.permissions.containsKey(ObservationType.GAME_MESSAGE.category)
+            || allowsExpandedCatalog(configUrl, receiver);
     }
 
     private Partition partition(EventConfig config)
@@ -718,8 +762,40 @@ final class StreamSession
         deliveryDirty = true;
     }
 
+    private void enqueueConfigReceipt(Partition partition, String candidateNonce, String activeNonce, ConfigOutcome outcome)
+    {
+        String key = Wire.digest(Wire.bytes(outcome.name() + "|" + activeNonce + "|"
+            + (candidateNonce == null ? "" : candidateNonce)));
+        if (partition.configReceipts.contains(key)
+            || partition.records.stream().filter(record -> record.configReceipt).count() >= CONFIG_RECEIPT_RESERVE
+            || queuedCount() >= MAX_RECORDS - PERMISSION_RESERVE + CONFIG_RECEIPT_RESERVE
+            || queueBytes() + 512 > MAX_OBSERVATION_BYTES + CONFIG_RECEIPT_RESERVE * 512)
+        {
+            return;
+        }
+        JsonObject message = Wire.message("config_receipt", clock.instant());
+        if (candidateNonce != null)
+        {
+            message.addProperty("candidateConfigNonce", candidateNonce);
+        }
+        message.addProperty("activeConfigNonce", activeNonce);
+        message.addProperty("outcome", outcome.wireName);
+        if (outcome.reason != null)
+        {
+            message.addProperty("reason", outcome.reason);
+        }
+        if (partition.configReceipts.size() == CONFIG_RECEIPT_HISTORY)
+        {
+            partition.configReceipts.remove(partition.configReceipts.iterator().next());
+        }
+        partition.configReceipts.add(key);
+        partition.records.add(new Record(message, ticker.getAsLong()));
+        deliveryDirty = true;
+    }
+
     private void requireReapproval(Partition partition, String reason)
     {
+        aggregates.clear();
         partition.reapprove = true;
         partition.batch = null;
         status = reason;
@@ -727,11 +803,17 @@ final class StreamSession
 
     private void purgeObservations(Partition partition)
     {
-        int previousCount = partition.records.size();
-        partition.records.removeIf(record -> record.observation && !record.authorizedBy(partition.approval));
-        if (previousCount != partition.records.size())
+        boolean purged = partition.records.removeIf(record ->
         {
-            dropped += previousCount - partition.records.size();
+            if ((!record.observation && !record.aggregate) || record.authorizedBy(partition.approval))
+            {
+                return false;
+            }
+            countGameplayDiscard(record);
+            return true;
+        });
+        if (purged)
+        {
             partition.batch = null;
         }
         if (!partition.approval.allows(ObservationType.SCREENSHOTS))
@@ -741,9 +823,20 @@ final class StreamSession
         if (!partition.approval.permissions.containsValue(true))
         {
             partition.batch = null;
-            partition.records.removeIf(record -> !record.permission);
+            partition.records.removeIf(record -> !record.permission && !record.configReceipt);
             partition.gap = 0;
+            partition.aggregateGap = 0;
             partition.omitted = 0;
+        }
+    }
+
+    private void purgeAggregateGaps(Partition partition)
+    {
+        // Aggregate drop counts can reveal that an otherwise hidden rule matched.
+        partition.aggregateGap = 0;
+        if (partition.records.removeIf(record -> record.value.has("aggregateSummariesDropped")))
+        {
+            partition.batch = null;
         }
     }
 
@@ -801,7 +894,7 @@ final class StreamSession
         }
         EventConfig.Match matches = config.evaluate(type, fields);
         JsonObject outputs = matches.outputs;
-        if (outputs.size() == 0)
+        if (outputs.size() == 0 && matches.aggregates.isEmpty())
         {
             return;
         }
@@ -815,12 +908,19 @@ final class StreamSession
                 return;
             }
             long now = ticker.getAsLong();
+            Instant observedAt = clock.instant();
+            finishAggregates(config, partition, approval, observedAt, now);
+            aggregates.add(type, matches.aggregates, observedAt);
+            if (outputs.size() == 0)
+            {
+                return;
+            }
             if (!observations.allows(now, 1) || queuedCount() >= MAX_RECORDS - PERMISSION_RESERVE)
             {
                 recordDrop(partition);
                 return;
             }
-            JsonObject observation = Wire.message("observation", clock.instant());
+            JsonObject observation = Wire.message("observation", observedAt);
             observation.addProperty("eventType", type.key);
             observation.addProperty("sessionId", originSession.toString());
             observation.addProperty("sequence", sequence + 1);
@@ -990,6 +1090,41 @@ final class StreamSession
         partition.gap++;
     }
 
+    private void recordAggregateDrop(Partition partition)
+    {
+        aggregateSummariesDropped++;
+        partition.aggregateGap++;
+    }
+
+    private void finishCurrentAggregates(EventConfig consentConfig, Instant time)
+    {
+        Approval approval = approval(consentConfig);
+        Partition partition = partition(active);
+        if (!storageFailed && approval != null && partition != null && !partition.reapprove)
+        {
+            finishAggregates(active, partition, approval, time, ticker.getAsLong());
+        }
+    }
+
+    private void finishAggregates(EventConfig config, Partition partition, Approval approval, Instant time, long now)
+    {
+        if (!approval.validAt(time))
+        {
+            return;
+        }
+        aggregates.finish(time, config.nonce, approval, message ->
+        {
+            Record record = new Record(message, now);
+            if (queuedCount() >= MAX_RECORDS - PERMISSION_RESERVE || queueBytes() + record.bytes > MAX_OBSERVATION_BYTES)
+            {
+                recordAggregateDrop(partition);
+                return;
+            }
+            partition.records.add(record);
+            deliveryDirty = true;
+        });
+    }
+
     private void recover()
     {
         try
@@ -1054,7 +1189,8 @@ final class StreamSession
             && approval.participant.toString().equals(Wire.string(saved.get("participant"), 36)),
             "Stored delivery binding does not match its consent");
         if (!selected.equals(urlText(configUrl))
-            || active != null && (!active.eventId.equals(event) || !urlText(active.uploadUrl).equals(receiver)))
+            || active != null && (!active.eventId.equals(event) || !urlText(active.uploadUrl).equals(receiver))
+            || !supportsStoredApproval(approval, endpoint.apply(receiver)))
         {
             return;
         }
@@ -1066,6 +1202,15 @@ final class StreamSession
             Wire.require(saved.getAsJsonPrimitive("requiresReview").isBoolean(), "Invalid review state");
         }
         partition.reapprove = store.requiresReview(key) || saved.has("requiresReview") && saved.get("requiresReview").getAsBoolean();
+        if (saved.has("configReceipts"))
+        {
+            for (var value : Wire.array(saved.get("configReceipts"), 0, CONFIG_RECEIPT_HISTORY))
+            {
+                String digest = Wire.string(value, 43);
+                Wire.require(digest.matches("[A-Za-z0-9_-]{43}") && partition.configReceipts.add(digest),
+                    "Invalid saved config receipt history");
+            }
+        }
         Set<String> ids = new HashSet<>();
         int bytes = queueBytes();
         int count = queuedCount();
@@ -1096,7 +1241,7 @@ final class StreamSession
                 {
                     continue;
                 }
-                if (record.observation || record.permission)
+                if (record.observation || record.aggregate || record.permission)
                 {
                     long revision = record.value.get("permissionSeq").getAsBigDecimal().longValueExact();
                     Wire.require(revision >= 1 && revision <= approval.sequence, "Invalid stored permission dependency");
@@ -1108,12 +1253,20 @@ final class StreamSession
             catch (IOException | RuntimeException e)
             {
                 JsonObject message = Wire.object(entry.get("message"));
-                if (!"observation".equals(Wire.field(message.get("kind"))))
+                String kind = Wire.field(message.get("kind"));
+                if (!kind.equals("observation") && !kind.equals("aggregate_summary"))
                 {
                     throw e;
                 }
-                dropped++;
-                noteStorageIssue("A damaged or oversized queued observation was discarded.");
+                if (kind.equals("aggregate_summary"))
+                {
+                    aggregateSummariesDropped++;
+                }
+                else
+                {
+                    dropped++;
+                }
+                noteStorageIssue("A damaged or oversized queued gameplay message was discarded.");
             }
         }
         if (active != null && saved.has("batch"))
@@ -1202,6 +1355,12 @@ final class StreamSession
                     records.add(journal.encode(record, liveBlobs));
                 }
                 saved.add("records", records);
+                if (!partition.configReceipts.isEmpty())
+                {
+                    JsonArray configReceipts = new JsonArray();
+                    partition.configReceipts.forEach(configReceipts::add);
+                    saved.add("configReceipts", configReceipts);
+                }
                 Batch batch = partition.batch;
                 if (batch != null && batch.members.stream().allMatch(record -> record.attempted))
                 {
@@ -1216,7 +1375,8 @@ final class StreamSession
                 }
                 snapshots.put(key, Base64.getEncoder().encodeToString(Wire.bytes(saved.toString())));
             }
-            store.commitDelivery(snapshots, binding, approval, review, config);
+            store.commitDelivery(snapshots, binding, approval, review, config == null ? activeConfigToSave : config);
+            activeConfigToSave = null;
             boolean resolvedRevocation = approval != null && revocations.containsKey(binding);
             if (approval != null)
             {
@@ -1253,12 +1413,25 @@ final class StreamSession
     {
         if (partition != null)
         {
-            dropped += partition.records.stream().filter(record -> record.observation).count();
+            partition.records.forEach(this::countGameplayDiscard);
+        }
+    }
+
+    private void countGameplayDiscard(Record record)
+    {
+        if (record.observation)
+        {
+            dropped++;
+        }
+        if (record.aggregate)
+        {
+            aggregateSummariesDropped++;
         }
     }
 
     private void discardPartitions()
     {
+        aggregates.clear();
         partitions.values().forEach(this::countDiscarded);
         partitions.clear();
         deliveryDirty = true;
@@ -1281,6 +1454,7 @@ final class StreamSession
         if (approval == null)
         {
             cancelUpload();
+            aggregates.clear();
         }
         Instant now = clock.instant();
         partitions.values().removeIf(partition ->
@@ -1293,6 +1467,12 @@ final class StreamSession
             deliveryDirty = true;
             return true;
         });
+        Partition activePartition = partition(active);
+        if (!storageFailed && approval != null && approval.validAt(now) && activePartition != null
+            && !activePartition.paused && !activePartition.reapprove)
+        {
+            finishAggregates(active, activePartition, approval, now, ticker.getAsLong());
+        }
         if (!persist() || storageFailed)
         {
             return;
@@ -1341,15 +1521,21 @@ final class StreamSession
         {
             return;
         }
-        if ((partition.gap > 0 || partition.omitted > 0) && queuedCount() < MAX_RECORDS - PERMISSION_RESERVE
+        if ((partition.gap > 0 || partition.aggregateGap > 0 || partition.omitted > 0)
+            && queuedCount() < MAX_RECORDS - PERMISSION_RESERVE
             && queueBytes() + 512 <= MAX_OBSERVATION_BYTES)
         {
             JsonObject gap = Wire.message("gap_report", now);
             gap.addProperty("observationsDropped", partition.gap);
             gap.addProperty("attachmentsOmitted", partition.omitted);
+            if (partition.aggregateGap > 0)
+            {
+                gap.addProperty("aggregateSummariesDropped", partition.aggregateGap);
+            }
             partition.records.add(new Record(gap, elapsed));
             deliveryDirty = true;
             partition.gap = 0;
+            partition.aggregateGap = 0;
             partition.omitted = 0;
         }
         if (partition.records.isEmpty() || elapsed - partition.records.get(0).queuedAt < BATCH_DELAY
@@ -1388,14 +1574,14 @@ final class StreamSession
         dispatch(upload, partition, batch, activationGeneration, configUrl);
     }
 
-    private void dispatch(Call request, Partition partition, Batch batch, long generation, URI source)
+    private void dispatch(Call request, Partition partition, Batch batch, long generation, URI configSource)
     {
         request.enqueue(new Callback()
         {
             @Override
             public void onFailure(Call call, IOException error)
             {
-                finishUpload(call, partition, batch, null, null, null, generation, 0, false);
+                finishUpload(call, partition, batch, null, null, generation, 0, false);
             }
 
             @Override
@@ -1406,7 +1592,7 @@ final class StreamSession
                     int code = closeable.code();
                     if (code != 200)
                     {
-                        finishUpload(call, partition, batch, null, null, null, generation,
+                        finishUpload(call, partition, batch, null, null, generation,
                             retryAfter(closeable.header("Retry-After")),
                             code != 429 && (code < 500 || code >= 600));
                         return;
@@ -1414,29 +1600,29 @@ final class StreamSession
                     ReceiptResponse receipts = DeliveryProtocol.receipts(batch,
                         readJson(closeable, DeliveryProtocol.MAX_RESPONSE_BYTES));
                     EventConfig replacement = null;
-                    if (receipts.replacement != null)
+                    if (receipts.replacement != null && receipts.replacement.bytes != null)
                     {
                         try
                         {
-                            replacement = parseConfig(receipts.replacement, source);
+                            replacement = parseConfig(receipts.replacement.bytes, configSource, closeable.request().url().uri());
                         }
                         catch (IOException | IllegalArgumentException ignored)
                         {
                             // The receiver's receipts still apply when a replacement fails validation.
                         }
                     }
-                    finishUpload(call, partition, batch, receipts, replacement, receipts.replacement, generation, 0, false);
+                    finishUpload(call, partition, batch, receipts, replacement, generation, 0, false);
                 }
                 catch (IOException | IllegalArgumentException e)
                 {
-                    finishUpload(call, partition, batch, null, null, null, generation, 0, false);
+                    finishUpload(call, partition, batch, null, null, generation, 0, false);
                 }
             }
         });
     }
 
     private synchronized void finishUpload(Call call, Partition partition, Batch batch, ReceiptResponse response,
-        EventConfig replacement, byte[] replacementBytes, long generation, long delay, boolean pause)
+        EventConfig replacement, long generation, long delay, boolean pause)
     {
         if (upload != call)
         {
@@ -1483,6 +1669,10 @@ final class StreamSession
             {
                 recordDrop(partition);
             }
+            if (result.equals("rejected") && record.aggregate)
+            {
+                recordAggregateDrop(partition);
+            }
         }
         if (progress)
         {
@@ -1494,29 +1684,36 @@ final class StreamSession
         {
             retry(partition, 0);
         }
+        if (!partition.reapprove && generation == activationGeneration && batch.nonce.equals(active.nonce))
+        {
+            if (response.replacement != null)
+            {
+                ConfigOutcome outcome;
+                if (replacement == null)
+                {
+                    configFailures++;
+                    status = "Receiver offered an invalid event config.";
+                    diagnostics.accept(status);
+                    outcome = ConfigOutcome.INVALID;
+                }
+                else
+                {
+                    outcome = applyConfig(replacement, response.replacement.bytes, false);
+                }
+                enqueueConfigReceipt(partition, response.replacement.nonce, active.nonce, outcome);
+            }
+            if (response.status != null && pending == null)
+            {
+                status = response.status;
+            }
+        }
         if (partition.reapprove)
         {
             persist(key(active), null, true, null);
         }
-        else if (progress)
+        else
         {
             persist();
-        }
-        if (generation == activationGeneration && batch.nonce.equals(active.nonce))
-        {
-            String permissionStatus = partition.reapprove ? status : null;
-            if (replacement != null)
-            {
-                applyConfig(replacement, replacementBytes, false);
-            }
-            if (permissionStatus != null)
-            {
-                status = permissionStatus;
-            }
-            else if (response.status != null && pending == null)
-            {
-                status = response.status;
-            }
         }
     }
 
@@ -1605,6 +1802,7 @@ final class StreamSession
         final boolean pending;
         final String status;
         final long dropped;
+        final long aggregateSummariesDropped;
         final long screenshotsOmitted;
         final long configFailures;
         final long admitted;
@@ -1616,7 +1814,8 @@ final class StreamSession
         final Instant lastAcknowledgment;
 
         View(String configUrl, EventConfig offered, EventConfig active, Long account, String name,
-            Approval approval, boolean reapprove, boolean pending, String status, long dropped, long screenshotsOmitted,
+            Approval approval, boolean reapprove, boolean pending, String status, long dropped, long aggregateSummariesDropped,
+            long screenshotsOmitted,
             long configFailures, long admitted, long submissionAttempts, long submittedBytes, int queueDepth,
             long oldestSeconds, long retryMillis, Instant lastAcknowledgment)
         {
@@ -1630,6 +1829,7 @@ final class StreamSession
             this.pending = pending;
             this.status = status;
             this.dropped = dropped;
+            this.aggregateSummariesDropped = aggregateSummariesDropped;
             this.screenshotsOmitted = screenshotsOmitted;
             this.configFailures = configFailures;
             this.admitted = admitted;
@@ -1642,14 +1842,34 @@ final class StreamSession
         }
     }
 
+    private enum ConfigOutcome
+    {
+        ACTIVE("active", null),
+        PENDING_SCOPE("pending_approval", "sharing_scope"),
+        PENDING_BINDING("pending_approval", "receiver_change"),
+        INVALID("rejected", "invalid_config"),
+        NONCE_CONFLICT("rejected", "nonce_conflict");
+
+        private final String wireName;
+        private final String reason;
+
+        ConfigOutcome(String wireName, String reason)
+        {
+            this.wireName = wireName;
+            this.reason = reason;
+        }
+    }
+
     private final class Partition
     {
         private final List<Record> records = new ArrayList<>();
+        private final Set<String> configReceipts = new java.util.LinkedHashSet<>();
         private Approval approval;
         private Batch batch;
         private int failures;
         private long retryAt;
         private long gap;
+        private long aggregateGap;
         private long omitted;
         private boolean paused;
         private boolean reapprove;

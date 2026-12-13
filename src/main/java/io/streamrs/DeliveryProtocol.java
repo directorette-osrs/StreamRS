@@ -7,6 +7,7 @@ import io.streamrs.StreamRsConfig.ScreenshotChatVisibility;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -85,7 +86,8 @@ final class DeliveryProtocol
 
     static ReceiptResponse receipts(Batch batch, byte[] bytes) throws IOException
     {
-        JsonObject body = Wire.object(bytes, Set.of("status", "replacementConfig"));
+        Set<String> invalidFields = new HashSet<>();
+        JsonObject body = Wire.object(bytes, Set.of("status", "replacementConfig"), invalidFields);
         Wire.keys(body, Set.of("schemaVersion", "submissionId", "receipts"), Set.of("status", "replacementConfig"));
         Wire.integer(body.get("schemaVersion"), 1, 1);
         Wire.require(batch.id.equals(Wire.string(body.get("submissionId"), 36)), "Incorrect submission ID");
@@ -115,17 +117,22 @@ final class DeliveryProtocol
                 Wire.require(!pendingPermission || result.equals("retry"), "Permission receipts are out of order");
                 pendingPermission |= result.equals("retry") || result.equals("rejected");
             }
-            else if (record.observation)
+            else if (record.observation || record.aggregate)
             {
-                Wire.require(!(pendingPermission || pendingObservation) || result.equals("retry"), "Observation receipts are out of order");
+                Wire.require(!(pendingPermission || pendingObservation) || result.equals("retry"), "Gameplay receipts are out of order");
                 pendingObservation |= result.equals("retry");
+            }
+            else if (record.configReceipt)
+            {
+                Wire.require(!pendingPermission || result.equals("retry"), "Config receipt preceded its permission state");
             }
             results.add(result);
         }
         String status = null;
         try
         {
-            String candidate = body.has("status") ? Wire.string(body.get("status"), 800) : "";
+            String candidate = body.has("status") && !invalidFields.contains("status")
+                ? Wire.string(body.get("status"), 800) : "";
             if (!candidate.isBlank() && candidate.codePointCount(0, candidate.length()) <= 200
                 && candidate.codePoints().noneMatch(ch -> Character.isISOControl(ch)
                     || Character.getType(ch) == Character.FORMAT))
@@ -137,22 +144,55 @@ final class DeliveryProtocol
         {
             // Optional status does not affect receipts or replacement config.
         }
-        JsonElement replacement = body.get("replacementConfig");
         return new ReceiptResponse(List.copyOf(results), status,
-            replacement != null && replacement.isJsonObject() ? Wire.bytes(replacement.toString()) : null);
+            Replacement.read(body.get("replacementConfig"), invalidFields.contains("replacementConfig")));
     }
 
     static final class ReceiptResponse
     {
         final List<String> results;
         final String status;
-        final byte[] replacement;
+        final Replacement replacement;
 
-        private ReceiptResponse(List<String> results, String status, byte[] replacement)
+        private ReceiptResponse(List<String> results, String status, Replacement replacement)
         {
             this.results = results;
             this.status = status;
             this.replacement = replacement;
+        }
+    }
+
+    static final class Replacement
+    {
+        final byte[] bytes;
+        final String nonce;
+
+        private Replacement(byte[] bytes, String nonce)
+        {
+            this.bytes = bytes;
+            this.nonce = nonce;
+        }
+
+        private static Replacement read(JsonElement value, boolean malformed)
+        {
+            if (value == null)
+            {
+                return malformed ? new Replacement(null, null) : null;
+            }
+            if (!value.isJsonObject())
+            {
+                return new Replacement(null, null);
+            }
+            String nonce = null;
+            try
+            {
+                nonce = Wire.token(value.getAsJsonObject().get("configNonce"));
+            }
+            catch (IllegalArgumentException ignored)
+            {
+                // The rest of the response is usable without a readable config nonce.
+            }
+            return new Replacement(malformed ? null : Wire.bytes(value.toString()), nonce);
         }
     }
 
@@ -163,7 +203,9 @@ final class DeliveryProtocol
         final long queuedAt;
         final boolean permission;
         final boolean observation;
+        final boolean aggregate;
         final boolean heartbeat;
+        final boolean configReceipt;
         boolean awaitingScreenshot;
         boolean attempted;
         private byte[] png;
@@ -179,7 +221,9 @@ final class DeliveryProtocol
             String kind = message.get("kind").getAsString();
             permission = kind.startsWith("permission_");
             observation = kind.equals("observation");
+            aggregate = kind.equals("aggregate_summary");
             heartbeat = kind.equals("heartbeat");
+            configReceipt = kind.equals("config_receipt");
         }
 
         boolean hasScreenshot()
@@ -227,9 +271,14 @@ final class DeliveryProtocol
 
         boolean authorizedBy(LocalState.Approval approval)
         {
+            if (aggregate)
+            {
+                ObservationType type = ObservationType.lookup(Wire.field(value.get("eventType")), true);
+                return approval.allows(type.category);
+            }
             if (!observation)
             {
-                return permission || approval.permissions.containsValue(true);
+                return permission || configReceipt || approval.permissions.containsValue(true);
             }
             ObservationType type = ObservationType.lookup(value.get("eventType").getAsString(), true);
             if (!approval.allows(type.category))

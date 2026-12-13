@@ -36,6 +36,7 @@ import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.DrawManager;
 import net.runelite.client.ui.NavigationButton;
+import okhttp3.OkHttpClient;
 
 @PluginDescriptor(
     name = "StreamRS",
@@ -59,6 +60,8 @@ public class StreamRsPlugin extends Plugin
     private ScheduledExecutorService worker;
     @Inject
     private StreamRsConfig config;
+    @Inject
+    private OkHttpClient httpClient;
 
     private volatile StreamSession session;
     private volatile boolean enabled;
@@ -80,7 +83,7 @@ public class StreamRsPlugin extends Plugin
         if (session == null)
         {
             session = sessionOverride == null
-                ? StreamSession.production(new LocalState(RuneLite.RUNELITE_DIR.toPath())) : sessionOverride;
+                ? StreamSession.production(new LocalState(RuneLite.RUNELITE_DIR.toPath()), httpClient) : sessionOverride;
         }
         updateScreenshotVisibility();
         session.start();

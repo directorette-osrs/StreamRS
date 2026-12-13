@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 1,
+  "eventId": "rc-demo",
+  "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+  "configNonce": "rc-reference-1",
+  "offeredCategories": ["game_messages", "loot", "combat", "xp", "location", "equipment", "inventory", "screenshots"],
+  "rules": [
+    {
+      "id": "oak-message",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "eq", "value": "You get some oak logs."}],
+      "output": [{"field": "message_type", "path": ["source", "type"]}]
+    },
+    {
+      "id": "log-message",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "matches", "value": "You get (?:some|an) (?:(oak|willow|teak|maple|mahogany|yew|magic|arctic pine|redwood|juniper|achey|hollow) )?logs?\\."}],
+      "output": [{"field": "message_type", "path": ["message_type"]}]
+    },
+    {
+      "id": "bark-award",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "matches", "value": "You've been awarded ([0-9]+) Anima-infused bark\\.", "captures": {"quantity": 1}}],
+      "output": [{"field": "quantity", "path": ["bark", "quantity"]}, {"field": "message_type", "path": ["source", "type"]}]
+    },
+    {
+      "id": "bark-per-minute",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "matches", "value": "You've been awarded ([0-9]+) Anima-infused bark\\.", "captures": {"quantity": 1}}],
+      "callback": {"type": "Sum", "windowSeconds": 60, "field": "quantity"}
+    },
+    {
+      "id": "ground-loot",
+      "event": "npc_ground_loot",
+      "where": [{"field": "npc_id", "op": "gte", "value": 0}],
+      "output": [{"field": "npc_id", "path": ["npc_id"]}, {"field": "items", "path": ["items"]}]
+    },
+    {
+      "id": "server-loot",
+      "event": "server_npc_loot",
+      "where": [{"field": "npc_id", "op": "gte", "value": 0}],
+      "output": [{"field": "npc_id", "path": ["npc_id"]}, {"field": "items", "path": ["items"]}]
+    },
+    {
+      "id": "local-hit",
+      "event": "npc_hit",
+      "where": [{"field": "amount", "op": "gte", "value": 0}],
+      "callback": {
+        "type": "Webhook",
+        "url": "http://127.0.0.1:8765/recorded-submissions",
+        "template": {
+          "npc": {"id": {"$field": "npc_id"}, "index": {"$field": "npc_index"}, "view": {"$field": "world_view_id"}},
+          "hit": {"amount": {"$field": "amount"}, "mine": {"$field": "is_mine"}, "type": {"$field": "hitsplat_type"}},
+          "world": {"$field": "world"}, "tick": {"$field": "tick"}
+        }
+      }
+    },
+    {
+      "id": "hit-with-gear",
+      "event": "npc_hit",
+      "where": [{"field": "npc_id", "op": "eq", "value": 2793}, {"field": "is_mine", "op": "eq", "value": true}, {"field": "amount", "op": "gt", "value": 0}],
+      "output": [],
+      "evidence": ["equipment"]
+    },
+    {
+      "id": "max-local-hit",
+      "event": "npc_hit",
+      "where": [{"field": "npc_id", "op": "eq", "value": 2793}, {"field": "amount", "op": "gt", "value": 0}],
+      "callback": {"type": "Max", "windowSeconds": 60, "field": "amount"}
+    },
+    {
+      "id": "death-evidence",
+      "event": "actor_death",
+      "where": [{"field": "npc_id", "op": "eq", "value": 2793}],
+      "output": [{"field": "npc_id", "path": ["npc_id"]}, {"field": "npc_index", "path": ["npc_index"]}, {"field": "world_view_id", "path": ["world_view_id"]}, {"field": "world", "path": ["world"]}, {"field": "tick", "path": ["tick"]}],
+      "evidence": ["equipment", "inventory", "screenshot", "watermark"]
+    },
+    {
+      "id": "death-image",
+      "event": "actor_death",
+      "where": [{"field": "npc_id", "op": "eq", "value": 2793}],
+      "output": [],
+      "evidence": ["screenshot"]
+    },
+    {
+      "id": "xp-gain",
+      "event": "skill_xp",
+      "where": [{"field": "xp_delta", "op": "gt", "value": 0}],
+      "output": [{"field": "skill", "path": ["skill"]}, {"field": "xp_before", "path": ["xp_before"]}, {"field": "xp_after", "path": ["xp_after"]}, {"field": "xp_delta", "path": ["xp_delta"]}]
+    },
+    {
+      "id": "region-change",
+      "event": "region_transition",
+      "where": [{"field": "to_region_id", "op": "gte", "value": 0}],
+      "output": [{"field": "from_region_id", "path": ["from_region_id"]}, {"field": "to_region_id", "path": ["to_region_id"]}, {"field": "instanced", "path": ["instanced"]}]
+    },
+    {
+      "id": "regions-per-minute",
+      "event": "region_transition",
+      "where": [{"field": "to_region_id", "op": "gte", "value": 0}],
+      "callback": {"type": "Distinct", "windowSeconds": 60, "field": "to_region_id"}
+    },
+    {
+      "id": "equipment-change",
+      "event": "equipment_changed",
+      "where": [{"field": "item_id", "op": "eq", "value": 1351}],
+      "output": [{"field": "item_id", "path": ["item_id"]}, {"field": "count_before", "path": ["count_before"]}, {"field": "count_after", "path": ["count_after"]}, {"field": "delta", "path": ["delta"]}],
+      "evidence": ["equipment"]
+    },
+    {
+      "id": "first-oak-log",
+      "event": "inventory_changed",
+      "where": [{"field": "item_id", "op": "eq", "value": 1521}, {"field": "count_before", "op": "eq", "value": 0}, {"field": "count_after", "op": "gte", "value": 1}],
+      "output": [{"field": "item_id", "path": ["item_id"]}, {"field": "count_before", "path": ["count_before"]}, {"field": "count_after", "path": ["count_after"]}, {"field": "delta", "path": ["delta"]}],
+      "evidence": ["screenshot"]
+    }
+  ]
+}

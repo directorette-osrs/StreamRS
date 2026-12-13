@@ -23,6 +23,8 @@ import java.util.function.Function;
 final class EventConfig
 {
     static final int MAX_CONFIG_BYTES = 64 * 1024;
+    private static final int MAX_PROJECTIONS = 16;
+    private static final int MAX_PATH_SEGMENTS = 4;
     private static final Set<String> MESSAGE_TYPES = Set.of("GAMEMESSAGE", "SPAM");
     private static final Set<String> ITEMS = Set.of("oak", "willow", "teak", "maple", "mahogany",
         "yew", "magic", "arctic pine", "redwood", "juniper", "achey", "hollow");
@@ -72,17 +74,14 @@ final class EventConfig
         String eventId = Wire.token(root.get("eventId"));
         String nonce = Wire.token(root.get("configNonce"));
         URI uploadUrl = endpoint.apply(Wire.string(root.get("uploadUrl"), 2048));
-        boolean fixtureScreenshots = expandedCatalog
-            && ("127.0.0.1".equals(uploadUrl.getHost()) || "[::1]".equals(uploadUrl.getHost()));
-        Set<String> supportedCategories = ObservationType.categories(expandedCatalog);
+        boolean fixtureCatalog = expandedCatalog && Wire.isLoopback(uploadUrl);
+        Set<String> supportedCategories = ObservationType.categories(fixtureCatalog);
         Set<String> categories = new LinkedHashSet<>();
         for (JsonElement entry : Wire.array(root.get("offeredCategories"), 1, supportedCategories.size()))
         {
             String category = Wire.field(entry);
             Wire.require(supportedCategories.contains(category) && categories.add(category),
                 "Unsupported or repeated sharing category");
-            Wire.require(fixtureScreenshots || !category.equals(ObservationType.SCREENSHOTS),
-                "Screenshots require the loopback development receiver");
         }
 
         Map<ObservationType, List<Rule>> rules = new EnumMap<>(ObservationType.class);
@@ -91,13 +90,16 @@ final class EventConfig
         for (JsonElement element : Wire.array(root.get("rules"), 0, 16))
         {
             JsonObject object = Wire.object(element);
-            ObservationType type = ObservationType.lookup(Wire.field(object.get("event")), expandedCatalog);
+            ObservationType type = ObservationType.lookup(Wire.field(object.get("event")), fixtureCatalog);
             Wire.require(categories.contains(type.category), "Rule category must be offered");
-            Rule rule = compile(type, object, categories, fixtureScreenshots);
+            Rule rule = compile(type, object, categories, fixtureCatalog, uploadUrl, endpoint);
             Wire.require(ruleIds.add(rule.id), "Duplicate rule ID");
-            JsonObject maximumProjection = rule.project(type.maxFields);
-            Wire.require(Wire.bytes(maximumProjection.toString()).length <= 2048, "Rule output exceeds 2 KiB");
-            maximumOutputs.computeIfAbsent(type, key -> new JsonObject()).add(rule.id, maximumProjection);
+            if (rule.aggregate == null)
+            {
+                JsonObject maximumProjection = rule.project(type.maxFields);
+                Wire.require(Wire.bytes(maximumProjection.toString()).length <= 2048, "Rule output exceeds 2 KiB");
+                maximumOutputs.computeIfAbsent(type, key -> new JsonObject()).add(rule.id, maximumProjection);
+            }
             rules.computeIfAbsent(type, key -> new ArrayList<>()).add(rule);
         }
         maximumOutputs.values().forEach(output -> Wire.require(Wire.bytes(output.toString()).length <= 8192,
@@ -106,9 +108,11 @@ final class EventConfig
         return new EventConfig(root, eventId, nonce, uploadUrl, categories, rules);
     }
 
-    private static Rule compile(ObservationType type, JsonObject object, Set<String> categories, boolean fixtureEvidence)
+    private static Rule compile(ObservationType type, JsonObject object, Set<String> categories, boolean fixtureEvidence,
+        URI uploadUrl, Function<String, URI> endpoint)
     {
-        Wire.keys(object, Set.of("id", "event", "where", "output"), Set.of("evidence"));
+        Wire.keys(object, Set.of("id", "event", "where"), Set.of("output", "callback", "evidence"));
+        Wire.require(object.has("output") != object.has("callback"), "Choose output or one reporting callback");
         String id = Wire.token(object.get("id"));
         Set<EvidenceAction> actions = EnumSet.noneOf(EvidenceAction.class);
         if (object.has("evidence"))
@@ -159,7 +163,7 @@ final class EventConfig
             else
             {
                 Wire.require(!clause.has("captures"), "Captures require a regex");
-                JsonPrimitive target = comparisonTarget(field, fieldType, clause.get("value"));
+                JsonPrimitive target = comparisonTarget(field, fieldType, clause.get("value"), op);
                 conditions.add(comparison(field, op, target));
                 npcSelected |= field.equals("npc_id") && op.equals("eq") && target.getAsInt() > 0;
                 itemSelected |= field.equals("item_id") && op.equals("eq") && target.getAsInt() > 0;
@@ -178,16 +182,38 @@ final class EventConfig
                 previouslyAbsent && nowPresent), "Evidence is unavailable for this event or predicate");
         }
 
+        if (object.has("output"))
+        {
+            return new Rule(id, conditions, compileOutput(type, object.get("output"), captured), actions, null);
+        }
+
+        JsonObject callback = Wire.object(object.get("callback"));
+        String kind = Wire.string(callback.get("type"), 8);
+        if (kind.equals("Webhook"))
+        {
+            Wire.keys(callback, Set.of("type", "url", "template"), Set.of());
+            URI callbackUrl = endpoint.apply(Wire.string(callback.get("url"), 2048));
+            Wire.require(uploadUrl.toASCIIString().equals(callbackUrl.toASCIIString()),
+                "Webhook URL must match the config upload URL");
+            List<Projection> projections = new ArrayList<>();
+            compileTemplate(type, Wire.object(callback.get("template")), captured, List.of(), projections);
+            return new Rule(id, conditions, projections, actions, null);
+        }
+        Wire.require(actions.isEmpty(), "Aggregate callbacks cannot request evidence");
+        Aggregate aggregate = compileAggregate(type, callback, captured, kind);
+        return new Rule(id, conditions, List.of(), actions, aggregate);
+    }
+
+    private static List<Projection> compileOutput(ObservationType type, JsonElement source, Set<String> captured)
+    {
         List<Projection> projections = new ArrayList<>();
-        for (JsonElement value : Wire.array(object.get("output"), 0, 16))
+        for (JsonElement value : Wire.array(source, 0, MAX_PROJECTIONS))
         {
             JsonObject mapping = Wire.object(value);
             Wire.keys(mapping, Set.of("field", "path"), Set.of());
-            String field = Wire.field(mapping.get("field"));
-            Wire.require(type.maxFields.has(field) && (type != ObservationType.GAME_MESSAGE
-                || field.equals("message_type") || captured.contains(field)), "Unsupported output field");
+            String field = exportField(type, mapping.get("field"), captured);
             List<String> path = new ArrayList<>();
-            for (JsonElement key : Wire.array(mapping.get("path"), 1, 4))
+            for (JsonElement key : Wire.array(mapping.get("path"), 1, MAX_PATH_SEGMENTS))
             {
                 path.add(Wire.field(key));
             }
@@ -198,7 +224,64 @@ final class EventConfig
             }
             projections.add(new Projection(field, List.copyOf(path)));
         }
-        return new Rule(id, conditions, projections, actions);
+        return projections;
+    }
+
+    private static void compileTemplate(ObservationType type, JsonObject template, Set<String> captured,
+        List<String> parent, List<Projection> projections)
+    {
+        for (var entry : template.entrySet())
+        {
+            List<String> path = new ArrayList<>(parent);
+            path.add(Wire.field(new JsonPrimitive(entry.getKey())));
+            Wire.require(path.size() <= MAX_PATH_SEGMENTS, "Webhook template is nested too deeply");
+            JsonObject node = Wire.object(entry.getValue());
+            if (node.has("$field"))
+            {
+                Wire.keys(node, Set.of("$field"), Set.of());
+                Wire.require(projections.size() < MAX_PROJECTIONS, "Too many webhook field references");
+                projections.add(new Projection(exportField(type, node.get("$field"), captured), List.copyOf(path)));
+            }
+            else
+            {
+                Wire.require(node.size() > 0, "Nested webhook template object must contain field references");
+                compileTemplate(type, node, captured, path, projections);
+            }
+        }
+    }
+
+    private static Aggregate compileAggregate(ObservationType type, JsonObject callback, Set<String> captured, String kind)
+    {
+        AggregateKind aggregateKind;
+        switch (kind)
+        {
+            case "Count": aggregateKind = AggregateKind.COUNT; break;
+            case "Sum": aggregateKind = AggregateKind.SUM; break;
+            case "Max": aggregateKind = AggregateKind.MAX; break;
+            case "Distinct": aggregateKind = AggregateKind.DISTINCT; break;
+            default: throw new IllegalArgumentException("Unsupported reporting callback");
+        }
+        boolean count = aggregateKind == AggregateKind.COUNT;
+        Wire.keys(callback, count ? Set.of("type", "windowSeconds") : Set.of("type", "windowSeconds", "field"), Set.of());
+        int seconds = Wire.integer(callback.get("windowSeconds"), ReportingAggregates.MIN_WINDOW_SECONDS,
+            ReportingAggregates.MAX_WINDOW_SECONDS);
+        if (count)
+        {
+            return new Aggregate(aggregateKind, seconds, null);
+        }
+        String field = exportField(type, callback.get("field"), captured);
+        JsonElement example = type.maxFields.get(field);
+        Wire.require(example.isJsonPrimitive() && (aggregateKind == AggregateKind.DISTINCT
+            || example.getAsJsonPrimitive().isNumber()), "Field is unavailable for this aggregate");
+        return new Aggregate(aggregateKind, seconds, field);
+    }
+
+    private static String exportField(ObservationType type, JsonElement value, Set<String> captured)
+    {
+        String field = Wire.field(value);
+        Wire.require(type.maxFields.has(field) && (type != ObservationType.GAME_MESSAGE
+            || field.equals("message_type") || captured.contains(field)), "Unsupported output field");
+        return field;
     }
 
     private static boolean impliesPositive(String op, int value)
@@ -206,7 +289,7 @@ final class EventConfig
         return op.equals("gt") && value >= 0 || (op.equals("gte") || op.equals("eq")) && value > 0;
     }
 
-    private static JsonPrimitive comparisonTarget(String field, JsonPrimitive fieldType, JsonElement value)
+    private static JsonPrimitive comparisonTarget(String field, JsonPrimitive fieldType, JsonElement value, String op)
     {
         if (fieldType.isNumber())
         {
@@ -218,7 +301,8 @@ final class EventConfig
             return value.getAsJsonPrimitive();
         }
         String target = Wire.string(value, 256);
-        Wire.require(!field.equals("message_type") || MESSAGE_TYPES.contains(target), "Unsupported message type");
+        Wire.require(!field.equals("message_type") || MESSAGE_TYPES.contains(target) || (op.equals("ieq")
+            && MESSAGE_TYPES.stream().anyMatch(type -> type.equalsIgnoreCase(target))), "Unsupported message type");
         return new JsonPrimitive(target);
     }
 
@@ -228,6 +312,9 @@ final class EventConfig
         {
             case "eq": return fields -> target.equals(fields.get(field));
             case "ne": return fields -> fields.has(field) && !target.equals(fields.get(field));
+            case "ieq":
+                Wire.require(target.isString(), "Case-insensitive equality requires text");
+                return fields -> fields.has(field) && target.getAsString().equalsIgnoreCase(fields.get(field).getAsString());
             default:
                 Wire.require(target.isNumber(), "Ordered comparisons require an integer field");
                 int number = target.getAsInt();
@@ -317,16 +404,25 @@ final class EventConfig
     {
         JsonObject outputs = new JsonObject();
         Set<EvidenceAction> actions = EnumSet.noneOf(EvidenceAction.class);
+        List<AggregateContribution> aggregates = new ArrayList<>();
         for (Rule rule : rules.getOrDefault(type, List.of()))
         {
             JsonObject ruleFields = type == ObservationType.GAME_MESSAGE ? fields.deepCopy() : fields;
             if (rule.conditions.stream().allMatch(condition -> condition.test(ruleFields)))
             {
-                outputs.add(rule.id, rule.project(ruleFields));
-                actions.addAll(rule.actions);
+                if (rule.aggregate == null)
+                {
+                    outputs.add(rule.id, rule.project(ruleFields));
+                    actions.addAll(rule.actions);
+                }
+                else if (rule.aggregate.field == null || ruleFields.has(rule.aggregate.field))
+                {
+                    JsonPrimitive value = rule.aggregate.field == null ? null : ruleFields.getAsJsonPrimitive(rule.aggregate.field);
+                    aggregates.add(new AggregateContribution(rule.id, rule.aggregate.kind, rule.aggregate.windowSeconds, value));
+                }
             }
         }
-        return new Match(outputs, actions);
+        return new Match(outputs, actions, aggregates);
     }
 
     boolean requests(ObservationType event)
@@ -345,11 +441,48 @@ final class EventConfig
     {
         final JsonObject outputs;
         final Set<EvidenceAction> actions;
+        final List<AggregateContribution> aggregates;
 
-        private Match(JsonObject outputs, Set<EvidenceAction> actions)
+        private Match(JsonObject outputs, Set<EvidenceAction> actions, List<AggregateContribution> aggregates)
         {
             this.outputs = outputs;
             this.actions = actions;
+            this.aggregates = aggregates;
+        }
+    }
+
+    enum AggregateKind
+    {
+        COUNT, SUM, MAX, DISTINCT
+    }
+
+    static final class AggregateContribution
+    {
+        final String ruleId;
+        final AggregateKind kind;
+        final int windowSeconds;
+        final JsonPrimitive value;
+
+        private AggregateContribution(String ruleId, AggregateKind kind, int windowSeconds, JsonPrimitive value)
+        {
+            this.ruleId = ruleId;
+            this.kind = kind;
+            this.windowSeconds = windowSeconds;
+            this.value = value;
+        }
+    }
+
+    private static final class Aggregate
+    {
+        private final AggregateKind kind;
+        private final int windowSeconds;
+        private final String field;
+
+        private Aggregate(AggregateKind kind, int windowSeconds, String field)
+        {
+            this.kind = kind;
+            this.windowSeconds = windowSeconds;
+            this.field = field;
         }
     }
 
@@ -376,13 +509,16 @@ final class EventConfig
         private final List<Condition> conditions;
         private final List<Projection> projections;
         private final Set<EvidenceAction> actions;
+        private final Aggregate aggregate;
 
-        private Rule(String id, List<Condition> conditions, List<Projection> projections, Set<EvidenceAction> actions)
+        private Rule(String id, List<Condition> conditions, List<Projection> projections, Set<EvidenceAction> actions,
+            Aggregate aggregate)
         {
             this.id = id;
             this.conditions = List.copyOf(conditions);
             this.projections = List.copyOf(projections);
             this.actions = Set.copyOf(actions);
+            this.aggregate = aggregate;
         }
 
         private JsonObject project(JsonObject fields)

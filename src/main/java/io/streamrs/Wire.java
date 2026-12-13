@@ -17,6 +17,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -29,10 +30,10 @@ final class Wire
 
     static JsonObject object(byte[] bytes) throws IOException
     {
-        return object(bytes, Set.of());
+        return object(bytes, Set.of(), Set.of());
     }
 
-    static JsonObject object(byte[] bytes, Set<String> independentFields) throws IOException
+    static JsonObject object(byte[] bytes, Set<String> independentFields, Set<String> invalidFields) throws IOException
     {
         String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
         verifyStrings(text);
@@ -40,7 +41,7 @@ final class Wire
         {
             require(reader.peek() == JsonToken.BEGIN_OBJECT, "Expected one JSON object");
             JsonObject object = new JsonObject();
-            Set<String> seen = new java.util.HashSet<>();
+            Set<String> seen = new HashSet<>();
             reader.beginObject();
             while (reader.hasNext())
             {
@@ -50,13 +51,17 @@ final class Wire
                 {
                     ParseValidity validity = new ParseValidity();
                     JsonElement field = read(reader, 0, validity);
-                    if (first && validity.valid)
+                    if (first)
                     {
                         object.add(key, field);
                     }
                     else
                     {
                         object.remove(key);
+                    }
+                    if (!first || !validity.valid)
+                    {
+                        invalidFields.add(key);
                     }
                 }
                 else
@@ -108,6 +113,7 @@ final class Wire
         {
             case BEGIN_OBJECT:
                 JsonObject object = new JsonObject();
+                Set<String> repeated = validity == null ? Set.of() : new HashSet<>();
                 reader.beginObject();
                 while (reader.hasNext())
                 {
@@ -116,8 +122,14 @@ final class Wire
                     {
                         require(validity != null, "Duplicate JSON key");
                         validity.valid = false;
+                        repeated.add(key);
+                        object.remove(key);
                     }
-                    object.add(key, read(reader, depth + 1, validity));
+                    JsonElement field = read(reader, depth + 1, validity);
+                    if (!repeated.contains(key))
+                    {
+                        object.add(key, field);
+                    }
                 }
                 reader.endObject();
                 return object;
@@ -266,6 +278,12 @@ final class Wire
         {
             throw new IllegalArgumentException(message);
         }
+    }
+
+    static boolean isLoopback(URI uri)
+    {
+        String host = uri.getHost();
+        return "127.0.0.1".equals(host) || "[::1]".equals(host);
     }
 
     static URI endpoint(String text)

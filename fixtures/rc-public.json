@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 1,
+  "eventId": "forestry-demo",
+  "uploadUrl": "https://event.example/ingest",
+  "configNonce": "forestry-1",
+  "offeredCategories": ["game_messages"],
+  "rules": [
+    {
+      "id": "oak-message",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "ieq", "value": "you get some oak logs."}],
+      "callback": {
+        "type": "Webhook",
+        "url": "https://event.example/ingest",
+        "template": {"source": {"message_type": {"$field": "message_type"}}}
+      }
+    },
+    {
+      "id": "bark-award",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "matches", "value": "You've been awarded ([0-9]+) Anima-infused bark\\.", "captures": {"quantity": 1}}],
+      "callback": {
+        "type": "Webhook",
+        "url": "https://event.example/ingest",
+        "template": {"bark": {"quantity": {"$field": "quantity"}}, "source": {"message_type": {"$field": "message_type"}}}
+      }
+    },
+    {
+      "id": "bark-per-minute",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "matches", "value": "You've been awarded ([0-9]+) Anima-infused bark\\.", "captures": {"quantity": 1}}],
+      "callback": {"type": "Sum", "windowSeconds": 60, "field": "quantity"}
+    },
+    {
+      "id": "oak-per-minute",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "eq", "value": "You get some oak logs."}],
+      "callback": {"type": "Count", "windowSeconds": 60}
+    }
+  ]
+}

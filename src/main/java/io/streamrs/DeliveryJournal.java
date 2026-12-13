@@ -138,11 +138,34 @@ final class DeliveryJournal implements AutoCloseable
         Wire.require(digest.equals(Wire.digest(Wire.bytes(entry.toString()))), "Invalid queue record checksum");
         JsonObject message = Wire.object(entry.get("message"));
         String kind = Wire.field(message.get("kind"));
-        Wire.require(Set.of("observation", "permission_snapshot", "permission_change", "heartbeat", "gap_report")
+        Wire.require(Set.of("observation", "permission_snapshot", "permission_change", "heartbeat", "gap_report", "config_receipt",
+            "aggregate_summary")
             .contains(kind), "Unknown queued message");
         uuid(Wire.string(message.get("id"), 36));
         timestamp(Wire.string(message.get("createdAt"), 64));
         Record record = new Record(message, queuedAt);
+        if (record.configReceipt)
+        {
+            Wire.keys(message, Set.of("kind", "id", "createdAt", "activeConfigNonce", "outcome"),
+                Set.of("candidateConfigNonce", "reason"));
+            Wire.token(message.get("activeConfigNonce"));
+            if (message.has("candidateConfigNonce"))
+            {
+                Wire.token(message.get("candidateConfigNonce"));
+            }
+            String outcome = Wire.field(message.get("outcome"));
+            String reason = message.has("reason") ? Wire.field(message.get("reason")) : "";
+            Wire.require(outcome.equals("active") && reason.isEmpty() && message.has("candidateConfigNonce")
+                || outcome.equals("pending_approval") && message.has("candidateConfigNonce")
+                    && Set.of("sharing_scope", "receiver_change").contains(reason)
+                || outcome.equals("rejected") && (reason.equals("invalid_config")
+                    || reason.equals("nonce_conflict") && message.has("candidateConfigNonce")),
+                "Invalid stored config outcome");
+        }
+        if (record.aggregate)
+        {
+            ReportingAggregates.validate(message);
+        }
         Wire.require(entry.get("attempted").getAsJsonPrimitive().isBoolean(), "Invalid attempt state");
         record.attempted = entry.get("attempted").getAsBoolean();
         if (record.observation)

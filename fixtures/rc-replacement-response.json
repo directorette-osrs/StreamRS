@@ -1,0 +1,23 @@
+{
+  "replacementConfig": {
+    "schemaVersion": 1,
+    "catalogVersion": 1,
+    "eventId": "rc-demo",
+    "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+    "configNonce": "rc-reference-2",
+    "offeredCategories": ["game_messages", "screenshots"],
+    "rules": [
+      {
+        "id": "willow-message",
+        "event": "game_message",
+        "where": [{"field": "text", "op": "eq", "value": "You get some willow logs."}],
+        "callback": {
+          "type": "Webhook",
+          "url": "http://127.0.0.1:8765/recorded-submissions",
+          "template": {"source": {"type": {"$field": "message_type"}}}
+        },
+        "evidence": ["screenshot"]
+      }
+    ]
+  }
+}

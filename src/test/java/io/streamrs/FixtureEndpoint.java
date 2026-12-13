@@ -17,7 +17,7 @@ final class FixtureEndpoint
         }
         URI uri = URI.create(text);
         String host = uri.getHost();
-        Wire.require("127.0.0.1".equals(host) || "[::1]".equals(host), "HTTP requires a literal loopback address");
+        Wire.require(Wire.isLoopback(uri), "HTTP requires a literal loopback address");
         Wire.require(uri.getRawUserInfo() == null && uri.getRawFragment() == null && Wire.bytes(text).length <= 2048
             && (uri.getPort() == -1 || uri.getPort() > 0 && uri.getPort() <= 65535), "Invalid loopback URL");
         String port = uri.getPort() == -1 || uri.getPort() == 80 ? "" : ":" + uri.getPort();

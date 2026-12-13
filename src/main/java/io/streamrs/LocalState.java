@@ -71,16 +71,6 @@ final class LocalState
         commit(updated);
     }
 
-    void cacheConfig(byte[] config) throws IOException
-    {
-        Properties updated = copy();
-        updated.setProperty("config", Base64.getEncoder().encodeToString(config));
-        if (!values.equals(updated))
-        {
-            commit(updated);
-        }
-    }
-
     static String binding(long account, URI configUrl, EventConfig config)
     {
         return binding(account, configUrl.toASCIIString(), config.eventId, config.uploadUrl.toASCIIString());

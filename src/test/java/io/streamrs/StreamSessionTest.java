@@ -20,10 +20,12 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -77,6 +79,8 @@ public class StreamSessionTest
 {
     private static final String CONFIG = "https://event.example/config";
     private static final String UPLOAD = "https://event.example/ingest";
+    private static final String FIXTURE_CONFIG = "http://127.0.0.1:8765/config";
+    private static final String FIXTURE_UPLOAD = "http://127.0.0.1:8765/recorded-submissions";
     private static final String OAK = "You get some oak logs.";
     private static final String BARK = "You've been awarded 42 Anima-infused bark.";
     private static final String SMOKE_NONCE = "alpha-smoke-1";
@@ -380,7 +384,7 @@ public class StreamSessionTest
     {
         session.suspend();
         http.dispatcher().executorService().shutdownNow();
-        http = StreamSession.httpClient().build();
+        http = StreamSession.httpClient(new OkHttpClient.Builder()).build();
         Path config = directory.resolve("screenshot-config.json");
         Path screenshots = directory.resolve("server-screenshots");
         Path client = directory.resolve("client-state");
@@ -791,7 +795,7 @@ public class StreamSessionTest
     public void smokeFixtureFiltersEachRuneLiteSourceAndStreamsOnlyRequestedFields() throws Exception
     {
         startFixtureSession();
-        load(smokeConfig(), CONFIG, SMOKE_NONCE);
+        load(smokeConfig(), FIXTURE_CONFIG, SMOKE_NONCE);
         approve();
         flush();
         assertEquals(7, take().envelope.getAsJsonArray("messages").get(0).getAsJsonObject()
@@ -939,7 +943,7 @@ public class StreamSessionTest
             }
         }
         replacement.add("rules", groundOnly);
-        load(replacement.toString(), CONFIG, "ground-loot-only");
+        load(replacement.toString(), FIXTURE_CONFIG, "ground-loot-only");
         session.setPermission(session.view(), "loot", true);
         adapter.onNpcLootReceived(new NpcLootReceived(unrelated, List.of(new ItemStack(995, 6))));
         adapter.onServerNpcLoot(new ServerNpcLoot(lootSource, List.of(new ItemStack(995, 8))));
@@ -956,7 +960,7 @@ public class StreamSessionTest
     public void eventBusReportsYewMessagesRepeatedHitsAndInstanceRegionsAcrossWorldHop() throws Exception
     {
         startFixtureSession();
-        load(smokeConfig(), CONFIG, SMOKE_NONCE);
+        load(smokeConfig(), FIXTURE_CONFIG, SMOKE_NONCE);
         approve();
         flush();
         take();
@@ -1081,11 +1085,11 @@ public class StreamSessionTest
     public void inventoryRefreshCanChangeTheItemFilterAndNeedsCategoryApproval() throws Exception
     {
         startFixtureSession();
-        load(oakConfig("oak", UPLOAD), CONFIG, "oak");
+        load(oakConfig("oak", FIXTURE_UPLOAD), FIXTURE_CONFIG, "oak");
         approve();
         flush();
         take();
-        String smoke = smokeConfig().replace("http://127.0.0.1:8765/recorded-submissions", UPLOAD);
+        String smoke = smokeConfig();
         recorder.config = smoke;
         session.refresh();
         await(() -> session.view().pending);
@@ -1107,7 +1111,7 @@ public class StreamSessionTest
         assertEquals("game_message", blocked.get(1).getAsJsonObject().get("eventType").getAsString());
         session.setPermission(session.view(), "inventory", true);
         load(smoke.replace(SMOKE_NONCE, "willow-smoke").replace("oak-inventory", "willow-inventory")
-            .replace("1521", "1519"), CONFIG, "willow-smoke");
+            .replace("1521", "1519"), FIXTURE_CONFIG, "willow-smoke");
         session.observe(42L, ObservationType.INVENTORY_CHANGED, oak);
         session.observe(42L, ObservationType.INVENTORY_CHANGED, willow);
         flush();
@@ -1223,14 +1227,21 @@ public class StreamSessionTest
     public void fixtureAutoApprovalRequiresItsOwnConfigUrlAndALoopbackReceiver() throws Exception
     {
         session.suspend();
-        java.net.URI fixture = java.net.URI.create("http://127.0.0.1:8765/config");
+        java.net.URI fixture = java.net.URI.create(FIXTURE_CONFIG);
         session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get,
             FixtureEndpoint::parse, true, fixture, message -> {});
         session.start();
         session.setAccount(42L, "First player");
         String smoke = smokeConfig();
-        load(smoke.replace("http://127.0.0.1:8765/recorded-submissions", UPLOAD), fixture.toString(), SMOKE_NONCE);
+        load(oakConfig("remote-receiver", UPLOAD), fixture.toString(), "remote-receiver");
         assertNull(session.view().approval);
+        observe("SPAM", OAK);
+        flush();
+        assertNoPost();
+        approve();
+        flush();
+        assertEquals(UPLOAD, take().url);
+
         load(smoke, "http://127.0.0.1:8766/config", SMOKE_NONCE);
         assertNull(session.view().approval);
         flush();
@@ -1240,6 +1251,81 @@ public class StreamSessionTest
         assertNotNull(session.view().approval);
         flush();
         assertEquals("permission_snapshot", kind(take().envelope.getAsJsonArray("messages"), 0));
+    }
+
+    @Test
+    public void expandedCatalogRequiresLiteralLoopbackConfigSourceAndReceiver() throws Exception
+    {
+        startFixtureSession();
+        String smoke = smokeConfig();
+        recorder.config = smoke;
+        session.setEventUrl(CONFIG);
+        await(() -> session.view().configFailures == 1);
+        assertNull(session.view().active);
+
+        recorder.config = smoke.replace(FIXTURE_UPLOAD, UPLOAD);
+        session.setEventUrl(FIXTURE_CONFIG);
+        await(() -> session.view().configFailures == 2);
+        assertNull(session.view().active);
+
+        load(smoke, FIXTURE_CONFIG, SMOKE_NONCE);
+        assertTrue(session.view().active.requests(ObservationType.INVENTORY_CHANGED));
+    }
+
+    @Test
+    public void remoteReceiverCannotIntroduceExpandedCatalogThroughAResponse() throws Exception
+    {
+        startFixtureSession();
+        load(oakConfig("game-only", UPLOAD), FIXTURE_CONFIG, "game-only");
+        String replacement = smokeConfig();
+        recorder.responseBody = body -> optional(body, "replacementConfig", replacement);
+        approve();
+        flush();
+        assertEquals("permission_snapshot", kind(take().envelope.getAsJsonArray("messages"), 0));
+        assertEquals("game-only", session.view().active.nonce);
+        assertFalse(session.view().pending);
+        flush();
+        Post response = take();
+        assertEquals(UPLOAD, response.url);
+        JsonObject receipt = messages(response, "config_receipt").get(0);
+        assertEquals(SMOKE_NONCE, receipt.get("candidateConfigNonce").getAsString());
+        assertEquals("rejected", receipt.get("outcome").getAsString());
+        assertEquals("invalid_config", receipt.get("reason").getAsString());
+    }
+
+    @Test
+    public void regularPlanCannotResumeLegacyExpandedApprovalAndQueueOnRemoteReceiver() throws Exception
+    {
+        startFixtureSession();
+        String config = oakConfig("game-only", UPLOAD);
+        load(config, FIXTURE_CONFIG, "game-only");
+        approve();
+        observe("GAMEMESSAGE", OAK);
+        session.suspend();
+
+        LocalState state = new LocalState(directory);
+        String binding = LocalState.binding(42L, FixtureEndpoint.parse(FIXTURE_CONFIG), EventConfig.parse(Wire.bytes(config)));
+        LocalState.Approval regular = state.approval(binding);
+        LocalState.Approval legacy = new LocalState.Approval(regular.participant, regular.expires,
+            Map.of("game_messages", true, "combat", true), regular.sequence, regular.selection, Set.of());
+        JsonObject saved = Wire.object(Base64.getDecoder().decode(state.queues().get(binding)));
+        JsonArray records = saved.getAsJsonArray("records");
+        JsonObject hit = records.get(1).getAsJsonObject().getAsJsonObject("message");
+        hit.addProperty("eventType", "npc_hit");
+        records.set(1, new DeliveryJournal(directory).encode(new DeliveryProtocol.Record(hit, time.nanoseconds.get()),
+            new java.util.HashSet<>()));
+        String queue = Base64.getEncoder().encodeToString(Wire.bytes(saved.toString()));
+        state.commitDelivery(Map.of(binding, queue), binding, legacy, false, null);
+
+        restartFixture(42L);
+        assertNull(session.view().approval);
+        assertTrue(new LocalState(directory).queues().isEmpty());
+        approve();
+        flush();
+        JsonArray sent = take().envelope.getAsJsonArray("messages");
+        assertEquals(1, sent.size());
+        assertEquals("permission_snapshot", kind(sent, 0));
+        assertEquals(1, sent.get(0).getAsJsonObject().getAsJsonObject("categories").size());
     }
 
     @Test
@@ -1384,6 +1470,8 @@ public class StreamSessionTest
         assertEquals("one", take().envelope.get("configNonce").getAsString());
         assertEquals("two", session.view().active.nonce);
         assertEquals("Replacement applied", session.view().status);
+        flush();
+        assertEquals("active", messages(take(), "config_receipt").get(0).get("outcome").getAsString());
 
         recorder.responseBody = body -> optional(optional(body, "status", "true"), "replacementConfig",
             "{\"schemaVersion\":1,\"schemaVersion\":1}");
@@ -1393,6 +1481,8 @@ public class StreamSessionTest
         assertEquals("two", updated.get("configNonce").getAsString());
         assertEquals(42, output(updated.getAsJsonArray("messages"), 0, "bark-tile")
             .getAsJsonObject("bark").get("quantity").getAsInt());
+        flush();
+        assertEquals("rejected", messages(take(), "config_receipt").get(0).get("outcome").getAsString());
         assertEquals(0, session.view().queueDepth);
         assertEquals("two", session.view().active.nonce);
 
@@ -1438,7 +1528,7 @@ public class StreamSessionTest
         assertEquals("two", heartbeat.envelope.get("configNonce").getAsString());
         JsonObject message = messages(heartbeat, "heartbeat").get(0);
         assertEquals("two", message.get("configNonce").getAsString());
-        assertEquals("0.2.0-SNAPSHOT", message.get("pluginVersion").getAsString());
+        assertEquals("0.3.0-rc.1", message.get("pluginVersion").getAsString());
         assertTrue(message.get("createdAt").getAsString().endsWith("Z"));
     }
 
@@ -1474,8 +1564,8 @@ public class StreamSessionTest
     public void betaActivatesApprovedCategoryAndSupersedesOnlyUnsentHeartbeat() throws Exception
     {
         startFixtureSession();
-        String initial = oakConfig("before", UPLOAD).replace("[\"game_messages\"]", "[\"game_messages\",\"combat\"]");
-        load(initial, CONFIG, "before");
+        String initial = oakConfig("before", FIXTURE_UPLOAD).replace("[\"game_messages\"]", "[\"game_messages\",\"combat\"]");
+        load(initial, FIXTURE_CONFIG, "before");
         approve();
         flush();
         take();
@@ -1488,7 +1578,7 @@ public class StreamSessionTest
         session.pump();
         assertEquals(1, session.view().queueDepth);
         // Use GET to supersede a heartbeat still in its batching window.
-        load(initial.replace("\"before\"", "\"intermediate\""), CONFIG, "intermediate");
+        load(initial.replace("\"before\"", "\"intermediate\""), FIXTURE_CONFIG, "intermediate");
         assertEquals(0, session.view().queueDepth);
         recorder.responseBody = body -> optional(body, "replacementConfig", next);
         observe("SPAM", OAK);

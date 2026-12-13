@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import net.runelite.client.RuneLite;
 import net.runelite.client.externalplugins.ExternalPluginManager;
+import okhttp3.OkHttpClient;
 
 public final class StreamRsLauncher
 {
@@ -34,7 +35,7 @@ public final class StreamRsLauncher
             state.setEventUrl(configUrl.toString());
         }
         StreamRsPlugin.sessionOverride = StreamSession.scheduled(state,
-            StreamSession.httpClient().build(), FixtureEndpoint::parse, true, configUrl,
+            StreamSession.httpClient(new OkHttpClient.Builder()).build(), FixtureEndpoint::parse, true, configUrl,
             message -> System.out.println("StreamRS " + message));
         System.out.println("StreamRS using the fixture server at " + configUrl);
         System.out.println("StreamRS enable the plugin and sign into OSRS. Review sharing to authorize new evidence.");

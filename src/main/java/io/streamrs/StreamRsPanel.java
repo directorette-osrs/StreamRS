@@ -109,6 +109,7 @@ final class StreamRsPanel extends PluginPanel
             + (view.configFailures == 0 ? "" : "\nConfig failures " + view.configFailures)
             + (view.admitted == 0 ? "" : "\nObservations admitted " + view.admitted)
             + (view.dropped == 0 ? "" : "\nObservations dropped " + view.dropped)
+            + (view.aggregateSummariesDropped == 0 ? "" : "\nAggregate summaries dropped " + view.aggregateSummariesDropped)
             + (view.screenshotsOmitted == 0 ? "" : "\nScreenshots omitted " + view.screenshotsOmitted)
             + (view.approval == null ? "" : "\nQueued messages " + view.queueDepth)
             + (view.queueDepth == 0 ? "" : " (oldest " + view.oldestSeconds + "s)")
@@ -158,10 +159,11 @@ final class StreamRsPanel extends PluginPanel
             description.append(categoryLabel(category))
                 .append(view.offered.requestsCategory(category) ? " (active)\n" : " (available)\n");
         }
-        description.append("\nThe server can change rules within allowed categories. It receives your initial "
-            + "permissions and each change. Queued observations, permission notices, and attachments are stored "
-            + "on this device and may be sent after RuneLite restarts, while this account's approval is still valid. "
-            + "Periodic check-ins send the plugin version and the active config ID.");
+        description.append("\nThe server can change what rules report within allowed categories. A rule may report "
+            + "individual matches or summarize matches over time. The server receives your initial permissions, "
+            + "permission changes, and outcomes of replacement configs it sends. Periodic check-ins send the plugin "
+            + "version and active config ID.\n\nQueued messages and attachments are stored on this device and may be "
+            + "sent after RuneLite restarts while this account's approval is still valid.");
         if (!view.offered.containerEvidence.isEmpty())
         {
             description.append("\n\nFull snapshots can include every occupied slot, item ID, and quantity in: ")
@@ -231,7 +233,9 @@ final class StreamRsPanel extends PluginPanel
                 fields.append("Screenshots may share the game frame, up to 2 per minute and 20 per hour. "
                     + "Each image can use up to 4 MiB minus 16 KiB for submission metadata.\n");
             }
-            JOptionPane.showMessageDialog(this, fields + "\nEvery match reports rule IDs, event and session identifiers, and timestamps. "
+            JOptionPane.showMessageDialog(this, fields + "\nIndividual observations include rule IDs, session IDs, "
+                + "and timestamps. Summaries can report match counts, numeric totals or maxima, or up to 64 distinct "
+                + "values from one field in a 1- to 60-minute window. They include the rule ID and window times. "
                 + "The receiver gets an event-scoped random participant ID.\n"
                 + "Limits are 180 observations and 60 submissions per rolling minute, "
                 + "4 MiB per submission, and 16 MiB per rolling hour.\n"
