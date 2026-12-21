@@ -7,6 +7,7 @@ Usage: .\tools\dev.ps1 <command> [arguments]
   check <config> [cases] [gradle args]   Compile a config offline and replay cases. Add -Ploopback for fixtures.
   serve <fixture> [gradle args]          Start the loopback fixture server.
   run [gradle args]                      Launch RuneLite against http://127.0.0.1:8765/config.
+  jar-check                              Build the player jar and fail if test or dev code is in it.
   live-check                             Run the tests, then the TLS loopback live check.
   bump <version>                         Set the plugin version.
 
@@ -39,6 +40,39 @@ function Invoke-Filtered($pattern, $gradleArgs) {
         }
 }
 
+# Plugin Hub players get the main source set only. Fails if anything test or dev related is in the jar.
+function Test-PlayerJar {
+    & .\gradlew.bat --console=plain --quiet clean jar
+    if ($LASTEXITCODE -ne 0) { return }
+    $forbidden = 'fixture|loopback|localhost|127\.0\.0\.1|\[::1\]|Launcher|ConfigStub|SubmissionRecorder|ConfigCheck|LiveCheck|Golden|sessionOverride|developer-mode'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $jar = @(Get-ChildItem build\libs\*.jar)[0]
+    $zip = [IO.Compression.ZipFile]::OpenRead($jar.FullName)
+    $found = @()
+    try {
+        "StreamRS $($jar.Name) contents:"
+        foreach ($entry in $zip.Entries) {
+            "  $($entry.FullName)"
+            # Class files hold their names and string constants as plain UTF-8, so a byte-for-byte text search works.
+            $bytes = New-Object IO.MemoryStream
+            $stream = $entry.Open()
+            $stream.CopyTo($bytes)
+            $stream.Dispose()
+            $text = $entry.FullName + "`n" + [Text.Encoding]::GetEncoding(28591).GetString($bytes.ToArray())
+            $found += [regex]::Matches($text, $forbidden, 'IgnoreCase') |
+                ForEach-Object { "  $($entry.FullName): $($_.Value)" } | Sort-Object -Unique
+        }
+    } finally {
+        $zip.Dispose()
+    }
+    if ($found) {
+        [Console]::Error.WriteLine("StreamRS test or dev code found in the player jar:`n" + ($found -join "`n"))
+        $global:LASTEXITCODE = 1
+    } else {
+        "StreamRS jar check passed: no matches for $forbidden"
+    }
+}
+
 switch ($command) {
     'test' {
         $task = { & .\gradlew.bat --console=plain test @rest }
@@ -63,6 +97,9 @@ switch ($command) {
         # A later -PfixtureUrl from the caller overrides the default.
         $gradleArgs = @('run', '-PfixtureUrl=http://127.0.0.1:8765/config') + $rest
         $task = { Invoke-Filtered '^StreamRS ' $gradleArgs }
+    }
+    'jar-check' {
+        $task = { Test-PlayerJar }
     }
     'live-check' {
         $task = { & .\gradlew.bat --console=plain test liveCheck @rest }
