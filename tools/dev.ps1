@@ -1,0 +1,88 @@
+# Common StreamRS tasks. Run without arguments for usage.
+# Deliberately has no param() block so that -P and --tests arguments reach Gradle unchanged.
+$usage = @'
+Usage: .\tools\dev.ps1 <command> [arguments]
+
+  test [gradle args]                     Run the Java tests.
+  check <config> [cases] [gradle args]   Compile a config offline and replay cases. Add -Ploopback for fixtures.
+  serve <fixture> [gradle args]          Start the loopback fixture server.
+  run [gradle args]                      Launch RuneLite against http://127.0.0.1:8765/config.
+  live-check                             Run the Python TLS live check (tools\check-live.ps1).
+  bump <version>                         Set the plugin version.
+
+Quote -P arguments, for example "-PfixtureState=build/state".
+'@
+
+$command, $rest = $args
+$rest = @($rest | Where-Object { $_ })
+$root = Split-Path $PSScriptRoot
+
+function Exit-Usage {
+    [Console]::Error.WriteLine($usage)
+    exit 2
+}
+
+# Resolves a path against the caller's directory. Gradle resolves anything else against the project root.
+function Resolve-Input($path) {
+    if (Test-Path -LiteralPath $path) { (Resolve-Path -LiteralPath $path).ProviderPath } else { $path }
+}
+
+# The one StreamRS output filter: errors go to stderr, and only matching lines are shown.
+function Invoke-Filtered($pattern, $gradleArgs) {
+    & .\gradlew.bat --quiet --console=plain @gradleArgs 2>&1 |
+        ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) {
+                [Console]::Error.WriteLine($_.ToString())
+            } elseif ($_ -match $pattern) {
+                $_
+            }
+        }
+}
+
+switch ($command) {
+    'test' {
+        $task = { & .\gradlew.bat --console=plain test @rest }
+    }
+    'check' {
+        if (!$rest) { Exit-Usage }
+        $config, $others = $rest
+        $gradleArgs = @('--offline', '--quiet', '--console=plain', 'checkConfig', "-PconfigFile=$(Resolve-Input $config)")
+        foreach ($other in $others) {
+            if ("$other".StartsWith('-')) { $gradleArgs += $other }
+            else { $gradleArgs += "-PcasesFile=$(Resolve-Input $other)" }
+        }
+        $task = { & .\gradlew.bat @gradleArgs }
+    }
+    'serve' {
+        if (!$rest) { Exit-Usage }
+        $fixture, $others = $rest
+        $gradleArgs = @('configStub', "-PfixtureConfig=$(Resolve-Input $fixture)") + @($others | Where-Object { $_ })
+        $task = { Invoke-Filtered '^(StreamRS |POST |Player completed )' $gradleArgs }
+    }
+    'run' {
+        # A later -PfixtureUrl from the caller overrides the default.
+        $gradleArgs = @('run', '-PfixtureUrl=http://127.0.0.1:8765/config') + $rest
+        $task = { Invoke-Filtered '^StreamRS ' $gradleArgs }
+    }
+    'live-check' {
+        $task = { & .\tools\check-live.ps1 }
+    }
+    'bump' {
+        if ($rest.Count -ne 1 -or $rest[0] -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { Exit-Usage }
+        $ErrorActionPreference = 'Stop'
+        $file = Join-Path $root 'src\main\resources\io\streamrs\release.properties'
+        $text = [IO.File]::ReadAllText($file)
+        [IO.File]::WriteAllText($file, ($text -replace '(?m)^version=[^\r\n]*', "version=$($rest[0])"))
+        "StreamRS version set to $($rest[0])"
+        exit 0
+    }
+    default { Exit-Usage }
+}
+
+Push-Location $root
+try {
+    & $task
+    exit $LASTEXITCODE
+} finally {
+    Pop-Location
+}
