@@ -216,7 +216,17 @@ public class GoldenSessionTest
     // The one place that knows how the development launcher builds a session.
     private void newSession() throws IOException
     {
-        session = new StreamSession(new LocalState(directory), http, clock, nanos::get, FixtureEndpoint::parse);
+        session = build();
+        begin();
+    }
+
+    private StreamSession build() throws IOException
+    {
+        return new StreamSession(new LocalState(directory), http, clock, nanos::get, FixtureEndpoint::parse);
+    }
+
+    private void begin()
+    {
         session.start();
         session.setAccount(42L, "Golden player");
     }
@@ -240,7 +250,18 @@ public class GoldenSessionTest
     {
         session.suspend();
         line("--- restart");
-        newSession();
+        int mark = transcript.length();
+        session = build();
+        // The saved config must replay before the refetched one applies, which needs the session's monitor.
+        synchronized (session)
+        {
+            begin();
+            while (transcript.indexOf("GET ", mark) < 0)
+            {
+                Thread.sleep(1);
+            }
+            session.pump();
+        }
         await(() -> session.view().active != null && http.dispatcher().runningCallsCount() == 0);
     }
 
@@ -348,10 +369,18 @@ public class GoldenSessionTest
     private void await(BooleanSupplier ready) throws InterruptedException
     {
         long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
-        while (!ready.getAsBoolean())
+        while (true)
         {
-            assertTrue("Timed out: " + session.view().status + session.view().connection, System.nanoTime() < deadline);
-            session.pump();
+            // Checking and pumping together stops a socket that just opened from sending before the test sees it.
+            synchronized (session)
+            {
+                if (ready.getAsBoolean())
+                {
+                    return;
+                }
+                assertTrue("Timed out: " + session.view().status + session.view().connection, System.nanoTime() < deadline);
+                session.pump();
+            }
             Thread.sleep(10);
         }
     }

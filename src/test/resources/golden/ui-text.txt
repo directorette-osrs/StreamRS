@@ -1,0 +1,263 @@
+ 
+  
+ (active)\n
+ (available)\n
+ (oldest 
+ evidence omitted: the container could not be copied.
+ may send 
+ sharing 
+, 
+.\n
+4 MiB per submission, and 16 MiB per rolling hour.\n
+A damaged or oversized queued gameplay message was discarded.
+Account or event changed. Review the current offer.
+Activity loot shares reward sources and item stacks. When requested and allowed, 
+Aggregate callbacks cannot request evidence
+Allow 
+Allow until shown time
+An interrupted revocation was enforced. Review sharing to resume.
+An invalid local delivery binding was discarded.
+Approval ends 
+Array is outside bounds
+Block 
+Captures require a regex
+Case-insensitive equality requires text
+Chambers of Xeric
+Chat in screenshots
+Choose output or one reporting callback
+Choose which chat appears in screenshot evidence. Hide Split PMs hides private messages 
+Config exceeds 64 KiB
+Config receipt preceded its permission state
+Conflicting output paths
+Could not check saved revocations. Sharing is paused.
+Could not fetch event config.
+Could not lock StreamRS delivery
+Could not open the local delivery queue. Sharing is paused.
+Could not reclaim unused local attachment files.
+Could not save the event URL.
+Could not save the local delivery queue. Sharing is paused.
+Damaged stored screenshot
+Days of approval
+Doom of Mokhaiotl
+Duplicate JSON key
+Duplicate rule ID
+Each game-message rule needs a positive text filter
+Each image can use up to 4 MiB minus 16 KiB for submission metadata.\n
+Ends 
+Enter a valid HTTPS URL
+Event config URL
+Event config loaded.
+Event config was invalid or unavailable.
+Evidence is unavailable for this event or predicate
+Expected an HTTP 200 JSON response
+Expected array
+Expected boolean
+Expected bounded integer
+Expected integer
+Expected object
+Expected one JSON object
+Expected text
+Field is unavailable for this aggregate
+Fortis Colosseum
+Gameplay receipts are out of order
+Guardians of the Rift
+Hide All
+Hide Split PMs
+Includes full slot, item ID, and quantity snapshots for eligible matches.
+Incorrect submission ID
+Integer is outside bounds
+Invalid JSON number
+Invalid JSON string escape
+Invalid JSON value
+Invalid StreamRS delivery directory
+Invalid aggregate callback
+Invalid aggregate total
+Invalid aggregate truncation flag
+Invalid aggregate window
+Invalid attempt state
+Invalid distinct aggregate value
+Invalid field name
+Invalid identifier
+Invalid local delivery partition. Review sharing to resume.
+Invalid or repeated receipt
+Invalid queue record checksum
+Invalid review state
+Invalid revocation fence
+Invalid saved config receipt history
+Invalid stored UTC time
+Invalid stored UUID
+Invalid stored config outcome
+Invalid stored evidence scope
+Invalid stored permission
+Invalid stored permission dependency
+Invalid stored screenshot
+Invalid supported regex
+JSON is nested too deeply
+Limits are 180 observations and 60 submissions per rolling minute, 
+Load event
+Loading event config…
+Local StreamRS state exceeds the size limit
+Lunar Chest
+MMM d, uuuu, h:mm a z
+Missing receipt
+Missing regex capture for filter
+Missing required JSON field
+NPC loot
+Nested webhook template object must contain field references
+Observation fields and limits
+Only message text supports captures
+Ordered comparisons require an integer field
+Oversized message
+Pattern is too complex
+Permission queue full. Review sharing to resume.
+Permission receipts are out of order
+Receiver offered an invalid event config.
+Receiver refused this submission. Refresh the event config to retry.
+Receiver rejected permission state. Review sharing to resume.
+Recovered queue is full
+Refresh config
+Regex requires a supported text field and a pattern
+Repeated saved message ID
+Repeated stored permission
+Response exceeds size limit
+Review or extend sharing
+Review sharing
+Review sharing to authorize the pending config.
+Reward cart (Wintertodt)
+Reward pool (Tempoross)
+Rule category must be offered
+Rules can match any game or spam message. Match IDs, timing and numeric captures 
+RuneLite did not supply a frame
+RuneLite did not supply a usable frame
+Saved event settings could not be loaded.
+Screenshots may share the game frame, up to 2 per minute and 20 per hour. 
+Share gameplay data with this server?
+Share selected gameplay observations with an event server you approve.
+Share with 
+Sharing is paused. The local revocation could not be saved.
+Sharing off
+Sharing paused. Review sharing to resume.
+Sharing stopped. Queued data cleared.
+Show All
+Stop sharing
+Stored delivery binding does not match its consent
+Stored permission revision does not match its notice stream
+StreamRS delivery is open in another client
+StreamRS filters message text locally.
+StreamRS local event settings and queued delivery
+Text is too long
+The event is requesting approval for a new catalog, receiver or event ID.
+The event is requesting approval for additional sharing categories or evidence.
+The event reused a config nonce with different rules.
+The receiver gets an event-scoped random participant ID.\n
+Theatre of Blood
+Tombs of Amascut
+Too many offers
+Too many rules for 
+Too many webhook field references
+URL changes during HTTP normalization
+Unescaped JSON control character
+Unexpected receipts
+Unknown JSON field
+Unknown push field
+Unknown queued message
+Unsupported capture count
+Unsupported category
+Unsupported comparison
+Unsupported event
+Unsupported evidence action
+Unsupported filter field
+Unsupported message type
+Unsupported or repeated capture
+Unsupported or repeated evidence action
+Unsupported or repeated sharing category
+Unsupported output field
+Unsupported reporting callback
+Use an HTTPS URL without credentials or a fragment
+Use schema 2 for WebSocket delivery and schema 1 for HTTP
+VarPlayer changes
+View exact fields and limits
+Watermark requires a screenshot on the same rule
+WebSocket disconnected. Retrying.
+Webhook URL must match the config upload URL
+Webhook template is nested too deeply
+You get (?:some|an) (?:(?:oak|willow|teak|maple|mahogany|yew|magic|arctic pine|redwood|juniper|achey|hollow) )?logs?\\.
+\n
+\nAccount 
+\nAggregate summaries dropped 
+\nAttempted body bytes 
+\nConfig failures 
+\nGap reports acknowledged 
+\nIndividual observations include rule IDs, session IDs, 
+\nLast acknowledgment 
+\nLog in to approve an event.
+\nLoot Tracker active
+\nLoot Tracker off. Activity loot unavailable.
+\nObservations admitted 
+\nObservations dropped 
+\nQueued messages 
+\nRetry in 
+\nRuneScape account 
+\nScreenshots omitted 
+\nSubmission attempts 
+\nThe server can change what rules report within allowed categories. A rule may report 
+\nWebSocket 
+\n\n
+\n\nEvent 
+\n\nFull snapshots can include every occupied slot, item ID, and quantity in: 
+\n\nScreenshots may include visible chat and player names. Choose Chat in screenshots 
+activity loot
+and timestamps. Summaries can report match counts, numeric totals or maxima, or up to 64 distinct 
+approval saved. All categories are blocked.
+arctic pine
+backpack changes
+check-ins also report whether Loot Tracker is active.\n\n
+config loaded (
+connected
+connecting
+could not close the local delivery queue.
+equipment changes
+from_region_id to_region_id
+game messages
+in the StreamRS plugin settings.
+individual matches or summarize matches over time. The server receives your initial permissions, 
+item_id count_before count_after delta
+local NPC combat
+may reveal message content. Message text is never sent as a field.\n\n
+npc_id npc_index world_view_id world tick
+npc_id npc_index world_view_id world tick hitsplat_type amount
+offline
+permission changes, and outcomes of replacement configs it sends. Periodic check-ins send the plugin 
+plugin enabled.
+region changes
+retrying
+screenshot omitted: 
+screenshot omitted: a capture was already pending.
+screenshot omitted: capture was unavailable.
+screenshot omitted: the capture budget was spent.
+screenshot omitted: the capture could not be scheduled.
+screenshot omitted: the capture expired or sharing changed.
+sent after RuneLite restarts while this account's approval is still valid.
+sharing approved for 
+sharing is off for this account. Select Review sharing to approve categories.
+sharing is off. Log into OSRS and select Review sharing.
+sharing is off. Select Review sharing to approve categories.
+shown outside the chat box. Show All can include private messages.
+skill XP
+the PNG encoder did not produce an image
+the capture expired or sharing changed
+the chat widgets could not be prepared
+the client could not start a new capture
+the frame could not be encoded
+the frame could not be processed
+the rendered frame was unavailable or outside the capture limit
+the renderer returned a frame outside the client thread
+the selected chat visibility could not be verified
+values from one field in a 1- to 60-minute window. They include the rule ID and window times. 
+varbit changes
+varbit_id value
+varplayer_id value
+version and active config ID.\n\nQueued messages and attachments are stored on this device and may be 
+waiting for receipts
+xp_before xp_after xp_delta
+|You've been awarded [0-9]{1,7} Anima-infused bark\\.

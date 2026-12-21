@@ -342,15 +342,9 @@ final class EventConfig
 
     private static Aggregate compileAggregate(ObservationType type, JsonObject callback, Set<String> captured, String kind)
     {
-        AggregateKind aggregateKind;
-        switch (kind)
-        {
-            case "Count": aggregateKind = AggregateKind.COUNT; break;
-            case "Sum": aggregateKind = AggregateKind.SUM; break;
-            case "Max": aggregateKind = AggregateKind.MAX; break;
-            case "Distinct": aggregateKind = AggregateKind.DISTINCT; break;
-            default: throw new IllegalArgumentException("Unsupported reporting callback");
-        }
+        AggregateKind aggregateKind = Map.of("Count", AggregateKind.COUNT, "Sum", AggregateKind.SUM,
+            "Max", AggregateKind.MAX, "Distinct", AggregateKind.DISTINCT).get(kind);
+        Wire.require(aggregateKind != null, "Unsupported reporting callback");
         boolean count = aggregateKind == AggregateKind.COUNT;
         Wire.keys(callback, count ? Set.of("type", "windowSeconds") : Set.of("type", "windowSeconds", "field"), Set.of());
         int seconds = Wire.integer(callback.get("windowSeconds"), ReportingAggregates.MIN_WINDOW_SECONDS,

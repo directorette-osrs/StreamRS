@@ -75,13 +75,15 @@ final class DeliveryJournal implements AutoCloseable
         return directory.resolve(binding + "." + revision + ".revoked");
     }
 
-    void fenceRevocation(String binding, long revision) throws IOException
+    /** Returns the marker's file name, as {@link #revocations} lists it. */
+    String fenceRevocation(String binding, long revision) throws IOException
     {
         Path path = fence(binding, revision);
         if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS))
         {
-            write(path, Wire.bytes("revoked"));
+            flush(path, Wire.bytes("revoked"), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         }
+        return path.getFileName().toString();
     }
 
     Set<String> revocations() throws IOException
@@ -224,11 +226,6 @@ final class DeliveryJournal implements AutoCloseable
                 }
             }
         }
-    }
-
-    private static void write(Path path, byte[] content) throws IOException
-    {
-        flush(path, content, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
     }
 
     private static void flush(Path path, byte[] content, java.nio.file.OpenOption... options) throws IOException
