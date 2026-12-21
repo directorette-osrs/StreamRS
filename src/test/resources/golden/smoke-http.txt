@@ -1,0 +1,162 @@
+GET http://127.0.0.1:8765/config Accept=application/json
+--- approve
+POST http://127.0.0.1:8765/recorded-submissions Accept=application/json
+POST body {"schemaVersion":1,"submissionId":"<uuid-1>","createdAt":"1970-01-01T00:00:06Z","eventId":"demo","participantId":"<uuid-2>","configNonce":"alpha-smoke-1","messages":[{"kind":"permission_snapshot","id":"<uuid-3>","createdAt":"1970-01-01T00:00:00Z","permissionSeq":1,"categories":{"combat":true,"equipment":true,"game_messages":true,"inventory":true,"location":true,"loot":true,"xp":true}}]}
+--- observations
+POST http://127.0.0.1:8765/recorded-submissions Accept=application/json
+POST body {"schemaVersion":1,"submissionId":"<uuid-4>","createdAt":"1970-01-01T00:00:12Z","eventId":"demo","participantId":"<uuid-2>","configNonce":"alpha-smoke-1","messages":[{"kind":"observation","id":"<uuid-5>","createdAt":"1970-01-01T00:00:06Z","eventType":"game_message","sessionId":"<uuid-6>","sequence":1,"permissionSeq":1,"matchedConfigNonce":"alpha-smoke-1","matchingRuleIds":["oak-message"],"outputs":{"oak-message":{"message_type":"GAMEMESSAGE"}},"evidence":[]},{"kind":"observation","id":"<uuid-7>","createdAt":"1970-01-01T00:00:06Z","eventType":"game_message","sessionId":"<uuid-6>","sequence":2,"permissionSeq":1,"matchedConfigNonce":"alpha-smoke-1","matchingRuleIds":["bark-award"],"outputs":{"bark-award":{"bark":{"quantity":42}}},"evidence":[]},{"kind":"observation","id":"<uuid-8>","createdAt":"1970-01-01T00:00:06Z","eventType":"inventory_changed","sessionId":"<uuid-6>","sequence":3,"permissionSeq":1,"matchedConfigNonce":"alpha-smoke-1","matchingRuleIds":["oak-inventory"],"outputs":{"oak-inventory":{"item":{"id":1521,"added":1}}},"evidence":[]},{"kind":"observation","id":"<uuid-9>","createdAt":"1970-01-01T00:00:06Z","eventType":"equipment_changed","sessionId":"<uuid-6>","sequence":4,"permissionSeq":1,"matchedConfigNonce":"alpha-smoke-1","matchingRuleIds":["equip-bronze-axe"],"outputs":{"equip-bronze-axe":{"item_id":1351}},"evidence":[]},{"kind":"observation","id":"<uuid-10>","createdAt":"1970-01-01T00:00:06Z","eventType":"skill_xp","sessionId":"<uuid-6>","sequence":5,"permissionSeq":1,"matchedConfigNonce":"alpha-smoke-1","matchingRuleIds":["woodcutting-xp"],"outputs":{"woodcutting-xp":{"xp_gained":37}},"evidence":[]},{"kind":"observation","id":"<uuid-11>","createdAt":"1970-01-01T00:00:06Z","eventType":"region_transition","sessionId":"<uuid-6>","sequence":6,"permissionSeq":1,"matchedConfigNonce":"alpha-smoke-1","matchingRuleIds":["region-entry"],"outputs":{"region-entry":{"region":{"previous":12594,"current":12850}}},"evidence":[]},{"kind":"observation","id":"<uuid-12>","createdAt":"1970-01-01T00:00:06Z","eventType":"actor_death","sessionId":"<uuid-6>","sequence":7,"permissionSeq":1,"matchedConfigNonce":"alpha-smoke-1","matchingRuleIds":["nearby-death"],"outputs":{"nearby-death":{"npc":{"id":655,"index":2},"world":301,"tick":20}},"evidence":[]},{"kind":"observation","id":"<uuid-13>","createdAt":"1970-01-01T00:00:06Z","eventType":"npc_hit","sessionId":"<uuid-6>","sequence":8,"permissionSeq":1,"matchedConfigNonce":"alpha-smoke-1","matchingRuleIds":["local-hit"],"outputs":{"local-hit":{"npc":{"id":655,"index":2},"world":301,"tick":20,"damage":4}},"evidence":[]},{"kind":"observation","id":"<uuid-14>","createdAt":"1970-01-01T00:00:06Z","eventType":"npc_ground_loot","sessionId":"<uuid-6>","sequence":9,"permissionSeq":1,"matchedConfigNonce":"alpha-smoke-1","matchingRuleIds":["npc-loot"],"outputs":{"npc-loot":{"npc":{"id":656},"loot":[{"itemId":995,"quantity":7}]}},"evidence":[]},{"kind":"observation","id":"<uuid-15>","createdAt":"1970-01-01T00:00:06Z","eventType":"server_npc_loot","sessionId":"<uuid-6>","sequence":10,"permissionSeq":1,"matchedConfigNonce":"alpha-smoke-1","matchingRuleIds":["server-npc-loot"],"outputs":{"server-npc-loot":{"npc":{"id":655},"loot":[{"itemId":526,"quantity":1}]}},"evidence":[]}]}
+--- heartbeat
+--- response offering a replacement config
+POST http://127.0.0.1:8765/recorded-submissions Accept=application/json
+POST body {"schemaVersion":1,"submissionId":"<uuid-16>","createdAt":"1970-01-01T00:01:19Z","eventId":"demo","participantId":"<uuid-2>","configNonce":"alpha-smoke-1","messages":[{"kind":"heartbeat","id":"<uuid-17>","createdAt":"1970-01-01T00:01:13Z","pluginVersion":"<version>","configNonce":"alpha-smoke-1"},{"kind":"observation","id":"<uuid-18>","createdAt":"1970-01-01T00:01:13Z","eventType":"game_message","sessionId":"<uuid-6>","sequence":11,"permissionSeq":1,"matchedConfigNonce":"alpha-smoke-1","matchingRuleIds":["yew-message"],"outputs":{"yew-message":{"message_type":"GAMEMESSAGE"}},"evidence":[]}]}
+--- config receipt
+POST http://127.0.0.1:8765/recorded-submissions Accept=application/json
+POST body {"schemaVersion":1,"submissionId":"<uuid-19>","createdAt":"1970-01-01T00:01:25Z","eventId":"demo","participantId":"<uuid-2>","configNonce":"alpha-smoke-2","messages":[{"kind":"config_receipt","id":"<uuid-20>","createdAt":"1970-01-01T00:01:19Z","candidateConfigNonce":"alpha-smoke-2","activeConfigNonce":"alpha-smoke-2","outcome":"active"}]}
+--- loot blocked
+POST http://127.0.0.1:8765/recorded-submissions Accept=application/json
+POST body {"schemaVersion":1,"submissionId":"<uuid-21>","createdAt":"1970-01-01T00:01:31Z","eventId":"demo","participantId":"<uuid-2>","configNonce":"alpha-smoke-2","messages":[{"kind":"permission_change","id":"<uuid-22>","createdAt":"1970-01-01T00:01:25Z","permissionSeq":2,"category":"loot","allowed":false}]}
+--- dropped acknowledgment
+POST http://127.0.0.1:8765/recorded-submissions Accept=application/json
+POST body {"schemaVersion":1,"submissionId":"<uuid-23>","createdAt":"1970-01-01T00:01:37Z","eventId":"demo","participantId":"<uuid-2>","configNonce":"alpha-smoke-2","messages":[{"kind":"observation","id":"<uuid-24>","createdAt":"1970-01-01T00:01:31Z","eventType":"game_message","sessionId":"<uuid-6>","sequence":12,"permissionSeq":2,"matchedConfigNonce":"alpha-smoke-2","matchingRuleIds":["oak-message"],"outputs":{"oak-message":{"message_type":"GAMEMESSAGE"}},"evidence":[]}]}
+=== state after dropped acknowledgment
+approval.p8Yz5Fc0Qn_mTK9aIn9tcRfxTuvjRbxn2YuSh49YIjI = <uuid-2> 1970-01-08T00:00:00Z combat:true,equipment:true,game_messages:true,inventory:true,location:true,loot:false,xp:true 2 <uuid-25> 
+config = {"schemaVersion":1,"catalogVersion":1,"eventId":"demo","uploadUrl":"http://127.0.0.1:8765/recorded-submissions","configNonce":"alpha-smoke-2","offeredCategories":["game_messages","inventory","equipment","xp","location","combat","loot"],"rules":[{"id":"oak-message","event":"game_message","where":[{"field":"text","op":"eq","value":"You get some oak logs."}],"output":[{"field":"message_type","path":["message_type"]}]},{"id":"yew-message","event":"game_message","where":[{"field":"text","op":"eq","value":"You get some yew logs."}],"output":[{"field":"message_type","path":["message_type"]}]},{"id":"bark-award","event":"game_message","where":[{"field":"text","op":"matches","value":"You've been awarded ([0-9]+) Anima-infused bark\\.","captures":{"quantity":1}}],"output":[{"field":"quantity","path":["bark","quantity"]}]},{"id":"oak-inventory","event":"inventory_changed","where":[{"field":"item_id","op":"eq","value":1521},{"field":"delta","op":"gt","value":0}],"output":[{"field":"item_id","path":["item","id"]},{"field":"delta","path":["item","added"]}]},{"id":"equip-bronze-axe","event":"equipment_changed","where":[{"field":"item_id","op":"eq","value":1351},{"field":"count_before","op":"lte","value":0},{"field":"count_after","op":"gte","value":1}],"output":[{"field":"item_id","path":["item_id"]}]},{"id":"woodcutting-xp","event":"skill_xp","where":[{"field":"skill","op":"eq","value":"WOODCUTTING"}],"output":[{"field":"xp_delta","path":["xp_gained"]}]},{"id":"region-entry","event":"region_transition","where":[{"field":"to_region_id","op":"eq","value":12850},{"field":"instanced","op":"ne","value":true}],"output":[{"field":"from_region_id","path":["region","previous"]},{"field":"to_region_id","path":["region","current"]}]},{"id":"instance-region-entry","event":"region_transition","where":[{"field":"instanced","op":"eq","value":true}],"output":[{"field":"from_region_id","path":["region","previous"]},{"field":"to_region_id","path":["region","current"]},{"field":"instanced","path":["instanced"]}]},{"id":"local-hit","event":"npc_hit","where":[{"field":"is_mine","op":"eq","value":true},{"field":"amount","op":"gte","value":1},{"field":"amount","op":"lt","value":100}],"output":[{"field":"npc_id","path":["npc","id"]},{"field":"npc_index","path":["npc","index"]},{"field":"world_view_id","path":["npc","view"]},{"field":"world","path":["world"]},{"field":"tick","path":["tick"]},{"field":"amount","path":["damage"]}]},{"id":"nearby-death","event":"actor_death","where":[{"field":"npc_id","op":"gt","value":0}],"output":[{"field":"npc_id","path":["npc","id"]},{"field":"npc_index","path":["npc","index"]},{"field":"world_view_id","path":["npc","view"]},{"field":"world","path":["world"]},{"field":"tick","path":["tick"]}]},{"id":"npc-loot","event":"npc_ground_loot","where":[{"field":"npc_id","op":"gt","value":0}],"output":[{"field":"npc_id","path":["npc","id"]},{"field":"items","path":["loot"]}]},{"id":"server-npc-loot","event":"server_npc_loot","where":[{"field":"npc_id","op":"gt","value":0}],"output":[{"field":"npc_id","path":["npc","id"]},{"field":"items","path":["loot"]}]}]}
+eventUrl = http://127.0.0.1:8765/config
+queue.p8Yz5Fc0Qn_mTK9aIn9tcRfxTuvjRbxn2YuSh49YIjI = {"version":1,"account":"42","configUrl":"http://127.0.0.1:8765/config","eventId":"demo","uploadUrl":"http://127.0.0.1:8765/recorded-submissions","participant":"<uuid-2>","permissionSeq":"2","requiresReview":false,"records":[{"message":{"kind":"observation","id":"<uuid-24>","createdAt":"1970-01-01T00:01:31Z","eventType":"game_message","sessionId":"<uuid-6>","sequence":12,"permissionSeq":2,"matchedConfigNonce":"alpha-smoke-2","matchingRuleIds":["oak-message"],"outputs":{"oak-message":{"message_type":"GAMEMESSAGE"}},"evidence":[]},"attempted":true,"digest":"<valid>"}],"configReceipts":["F9ChRPk8s2TzaM1X1hzSTKXwkWVIH1gQXnJUenV_1d8"],"batch":{"id":"<uuid-23>","nonce":"alpha-smoke-2","createdAt":"1970-01-01T00:01:37Z","ids":["<uuid-24>"]}}
+selection = <uuid-25>
+--- restart
+GET http://127.0.0.1:8765/config Accept=application/json
+POST http://127.0.0.1:8765/recorded-submissions Accept=application/json
+--- replay after restart
+POST body {"schemaVersion":1,"submissionId":"<uuid-23>","createdAt":"1970-01-01T00:01:37Z","eventId":"demo","participantId":"<uuid-2>","configNonce":"alpha-smoke-2","messages":[{"kind":"observation","id":"<uuid-24>","createdAt":"1970-01-01T00:01:31Z","eventType":"game_message","sessionId":"<uuid-6>","sequence":12,"permissionSeq":2,"matchedConfigNonce":"alpha-smoke-2","matchingRuleIds":["oak-message"],"outputs":{"oak-message":{"message_type":"GAMEMESSAGE"}},"evidence":[]}]}
+=== state final
+approval.p8Yz5Fc0Qn_mTK9aIn9tcRfxTuvjRbxn2YuSh49YIjI = <uuid-2> 1970-01-08T00:00:00Z combat:true,equipment:true,game_messages:true,inventory:true,location:true,loot:false,xp:true 2 <uuid-25> 
+config = {
+  "schemaVersion": 1,
+  "catalogVersion": 1,
+  "eventId": "demo",
+  "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+  "configNonce": "alpha-smoke-1",
+  "offeredCategories": ["game_messages", "inventory", "equipment", "xp", "location", "combat", "loot"],
+  "rules": [
+    {
+      "id": "oak-message",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "eq", "value": "You get some oak logs."}],
+      "output": [{"field": "message_type", "path": ["message_type"]}]
+    },
+    {
+      "id": "yew-message",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "eq", "value": "You get some yew logs."}],
+      "output": [{"field": "message_type", "path": ["message_type"]}]
+    },
+    {
+      "id": "bark-award",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "matches", "value": "You've been awarded ([0-9]+) Anima-infused bark\\.", "captures": {"quantity": 1}}],
+      "output": [{"field": "quantity", "path": ["bark", "quantity"]}]
+    },
+    {
+      "id": "oak-inventory",
+      "event": "inventory_changed",
+      "where": [
+        {"field": "item_id", "op": "eq", "value": 1521},
+        {"field": "delta", "op": "gt", "value": 0}
+      ],
+      "output": [
+        {"field": "item_id", "path": ["item", "id"]},
+        {"field": "delta", "path": ["item", "added"]}
+      ]
+    },
+    {
+      "id": "equip-bronze-axe",
+      "event": "equipment_changed",
+      "where": [
+        {"field": "item_id", "op": "eq", "value": 1351},
+        {"field": "count_before", "op": "lte", "value": 0},
+        {"field": "count_after", "op": "gte", "value": 1}
+      ],
+      "output": [{"field": "item_id", "path": ["item_id"]}]
+    },
+    {
+      "id": "woodcutting-xp",
+      "event": "skill_xp",
+      "where": [{"field": "skill", "op": "eq", "value": "WOODCUTTING"}],
+      "output": [{"field": "xp_delta", "path": ["xp_gained"]}]
+    },
+    {
+      "id": "region-entry",
+      "event": "region_transition",
+      "where": [
+        {"field": "to_region_id", "op": "eq", "value": 12850},
+        {"field": "instanced", "op": "ne", "value": true}
+      ],
+      "output": [
+        {"field": "from_region_id", "path": ["region", "previous"]},
+        {"field": "to_region_id", "path": ["region", "current"]}
+      ]
+    },
+    {
+      "id": "instance-region-entry",
+      "event": "region_transition",
+      "where": [{"field": "instanced", "op": "eq", "value": true}],
+      "output": [
+        {"field": "from_region_id", "path": ["region", "previous"]},
+        {"field": "to_region_id", "path": ["region", "current"]},
+        {"field": "instanced", "path": ["instanced"]}
+      ]
+    },
+    {
+      "id": "local-hit",
+      "event": "npc_hit",
+      "where": [
+        {"field": "is_mine", "op": "eq", "value": true},
+        {"field": "amount", "op": "gte", "value": 1},
+        {"field": "amount", "op": "lt", "value": 100}
+      ],
+      "output": [
+        {"field": "npc_id", "path": ["npc", "id"]},
+        {"field": "npc_index", "path": ["npc", "index"]},
+        {"field": "world_view_id", "path": ["npc", "view"]},
+        {"field": "world", "path": ["world"]},
+        {"field": "tick", "path": ["tick"]},
+        {"field": "amount", "path": ["damage"]}
+      ]
+    },
+    {
+      "id": "nearby-death",
+      "event": "actor_death",
+      "where": [{"field": "npc_id", "op": "gt", "value": 0}],
+      "output": [
+        {"field": "npc_id", "path": ["npc", "id"]},
+        {"field": "npc_index", "path": ["npc", "index"]},
+        {"field": "world_view_id", "path": ["npc", "view"]},
+        {"field": "world", "path": ["world"]},
+        {"field": "tick", "path": ["tick"]}
+      ]
+    },
+    {
+      "id": "npc-loot",
+      "event": "npc_ground_loot",
+      "where": [{"field": "npc_id", "op": "gt", "value": 0}],
+      "output": [
+        {"field": "npc_id", "path": ["npc", "id"]},
+        {"field": "items", "path": ["loot"]}
+      ]
+    },
+    {
+      "id": "server-npc-loot",
+      "event": "server_npc_loot",
+      "where": [{"field": "npc_id", "op": "gt", "value": 0}],
+      "output": [
+        {"field": "npc_id", "path": ["npc", "id"]},
+        {"field": "items", "path": ["loot"]}
+      ]
+    }
+  ]
+}
+
+eventUrl = http://127.0.0.1:8765/config
+queue.p8Yz5Fc0Qn_mTK9aIn9tcRfxTuvjRbxn2YuSh49YIjI = {"version":1,"account":"42","configUrl":"http://127.0.0.1:8765/config","eventId":"demo","uploadUrl":"http://127.0.0.1:8765/recorded-submissions","participant":"<uuid-2>","permissionSeq":"2","requiresReview":false,"records":[],"configReceipts":["F9ChRPk8s2TzaM1X1hzSTKXwkWVIH1gQXnJUenV_1d8"]}
+selection = <uuid-25>
