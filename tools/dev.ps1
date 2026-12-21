@@ -8,6 +8,7 @@ Usage: .\tools\dev.ps1 <command> [arguments]
   serve <fixture> [gradle args]          Start the loopback fixture server.
   run [gradle args]                      Launch RuneLite against http://127.0.0.1:8765/config.
   jar-check                              Build the player jar and fail if test or dev code is in it.
+  coverage [gradle args]                 Run the tests under JaCoCo and print src/main coverage per class.
   live-check                             Run the tests, then the TLS loopback live check.
   bump <version>                         Set the plugin version.
 
@@ -73,6 +74,20 @@ function Test-PlayerJar {
     }
 }
 
+# Line and branch coverage of src/main, per top-level class, from the last coverage run.
+function Show-Coverage {
+    $rows = Import-Csv build\reports\jacoco\test\jacocoTestReport.csv
+    $classes = $rows | Group-Object { $_.CLASS.Split('.')[0] } | Sort-Object Name
+    foreach ($group in @($classes) + @{ Name = 'TOTAL'; Group = $rows }) {
+        $sum = @{}
+        foreach ($column in 'LINE_COVERED', 'LINE_MISSED', 'BRANCH_COVERED', 'BRANCH_MISSED') {
+            $sum[$column] = ($group.Group | Measure-Object $column -Sum).Sum
+        }
+        '{0,-24} lines {1,5}/{2,-5} branches {3,5}/{4}' -f $group.Name, $sum.LINE_COVERED,
+            ($sum.LINE_COVERED + $sum.LINE_MISSED), $sum.BRANCH_COVERED, ($sum.BRANCH_COVERED + $sum.BRANCH_MISSED)
+    }
+}
+
 switch ($command) {
     'test' {
         $task = { & .\gradlew.bat --console=plain test @rest }
@@ -100,6 +115,12 @@ switch ($command) {
     }
     'jar-check' {
         $task = { Test-PlayerJar }
+    }
+    'coverage' {
+        $task = {
+            & .\gradlew.bat --console=plain --quiet --init-script tools/coverage.init.gradle cleanTest test @rest jacocoTestReport
+            if ($LASTEXITCODE -eq 0) { Show-Coverage }
+        }
     }
     'live-check' {
         $task = { & .\gradlew.bat --console=plain test liveCheck @rest }

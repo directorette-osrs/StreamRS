@@ -28,6 +28,7 @@ Use JDK 11. The build targets RuneLite **1.13.10**. Use `-PruneliteVersion=<vers
 | `.\tools\dev.ps1 serve <fixture>` | Serves a JSON config, records POSTs, and saves screenshot attachments from a standalone loopback process. |
 | `.\tools\dev.ps1 run` | Launches the development client with StreamRS installed and connects it to the fixture. |
 | `.\tools\dev.ps1 check <config> [cases]` | Compiles a config and replays cases offline. |
+| `.\tools\dev.ps1 coverage` | Runs the tests under JaCoCo and prints plugin code coverage per class. The first run downloads JaCoCo 0.8.12 from Maven Central. |
 | `.\tools\dev.ps1 live-check` | Runs the [TLS live checks](design/live.md#automated-checks). |
 | `.\tools\dev.ps1 bump <version>` | Sets the plugin version. |
 
