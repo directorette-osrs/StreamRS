@@ -66,6 +66,14 @@ tasks.withType(JavaCompile).configureEach {
     options.release.set(11)
 }
 
+tasks.named('test') {
+    if (project.hasProperty('updateGolden')) {
+        // Rewrites src/test/resources/golden from the current behavior. Review the diff.
+        systemProperty 'streamrs.golden.update', 'true'
+        outputs.upToDateWhen { false }
+    }
+}
+
 def fixtureConfig = providers.gradleProperty('fixtureConfig')
 def fixturePort = providers.gradleProperty('fixturePort').getOrElse('8765')
 def fixtureUrl = providers.gradleProperty('fixtureUrl')

@@ -55,7 +55,7 @@ final class StreamRsPanel extends PluginPanel
         addRow(status);
         review.addActionListener(event -> reviewSharing());
         addRow(review);
-        for (String category : ObservationType.categories(true))
+        for (String category : ObservationType.categories())
         {
             JButton button = new JButton();
             button.addActionListener(event ->

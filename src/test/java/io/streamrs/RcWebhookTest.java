@@ -73,7 +73,7 @@ public class RcWebhookTest
         OkHttpClient http = StreamSession.httpClient(new OkHttpClient.Builder()).addInterceptor(recorder).build();
         TestClock time = new TestClock();
         StreamSession session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get,
-            FixtureEndpoint::parse, true);
+            FixtureEndpoint::parse);
         try
         {
             session.start();
@@ -203,7 +203,7 @@ public class RcWebhookTest
         OkHttpClient http = StreamSession.httpClient(new OkHttpClient.Builder()).build();
         TestClock time = new TestClock();
         StreamSession session = new StreamSession(new LocalState(folder.newFolder().toPath()), http, time,
-            time.nanoseconds::get, FixtureEndpoint::parse, true);
+            time.nanoseconds::get, FixtureEndpoint::parse);
         server.start();
         try
         {
@@ -260,7 +260,7 @@ public class RcWebhookTest
 
     private static void parse(JsonObject config) throws Exception
     {
-        EventConfig.parse(Wire.bytes(config.toString()), FixtureEndpoint::parse, true);
+        EventConfig.parse(Wire.bytes(config.toString()), FixtureEndpoint::parse);
     }
 
     private static JsonObject config(String nonce, String filter, String template) throws Exception

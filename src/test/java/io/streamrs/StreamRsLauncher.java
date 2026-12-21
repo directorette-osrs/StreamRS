@@ -3,6 +3,10 @@ package io.streamrs;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import net.runelite.client.RuneLite;
 import net.runelite.client.externalplugins.ExternalPluginManager;
 import okhttp3.OkHttpClient;
@@ -22,7 +26,8 @@ public final class StreamRsLauncher
             Wire.require("http".equals(configUrl.getScheme()), "The config fixture requires a loopback HTTP URL");
             installFixture(configUrl);
         }
-        launch(args);
+        ExternalPluginManager.loadBuiltin(StreamRsPlugin.class);
+        RuneLite.main(args);
     }
 
     private static void installFixture(URI configUrl) throws Exception
@@ -34,17 +39,19 @@ public final class StreamRsLauncher
         {
             state.setEventUrl(configUrl.toString());
         }
-        StreamRsPlugin.sessionOverride = StreamSession.scheduled(state,
-            StreamSession.httpClient(new OkHttpClient.Builder()).build(), FixtureEndpoint::parse, true, configUrl,
+        StreamSession session = StreamSession.scheduled(state,
+            StreamSession.httpClient(new OkHttpClient.Builder()).build(), FixtureEndpoint::parse,
             message -> System.out.println("StreamRS " + message));
+        ScheduledExecutorService approver = Executors.newSingleThreadScheduledExecutor(task ->
+        {
+            Thread thread = new Thread(task, "streamrs-fixture-approval");
+            thread.setDaemon(true);
+            return thread;
+        });
+        approver.scheduleWithFixedDelay(
+            () -> FixtureApproval.apply(session, state, configUrl, Instant.now()), 0, 200, TimeUnit.MILLISECONDS);
+        StreamRsPlugin.sessions = http -> session;
         System.out.println("StreamRS using the fixture server at " + configUrl);
         System.out.println("StreamRS enable the plugin and sign into OSRS. Review sharing to authorize new evidence.");
-    }
-
-    @SuppressWarnings("unchecked")
-    private static void launch(String[] args) throws Exception
-    {
-        ExternalPluginManager.loadBuiltin(StreamRsPlugin.class);
-        RuneLite.main(args);
     }
 }

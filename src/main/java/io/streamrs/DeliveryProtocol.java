@@ -284,14 +284,14 @@ final class DeliveryProtocol
             }
             if (aggregate)
             {
-                ObservationType type = ObservationType.lookup(Wire.field(value.get("eventType")), true);
+                ObservationType type = ObservationType.lookup(Wire.field(value.get("eventType")));
                 return approval.allows(type.category);
             }
             if (!observation)
             {
                 return permission || configReceipt || approval.permissions.containsValue(true);
             }
-            ObservationType type = ObservationType.lookup(value.get("eventType").getAsString(), true);
+            ObservationType type = ObservationType.lookup(value.get("eventType").getAsString());
             if (!approval.allows(type.category))
             {
                 return false;

@@ -1,6 +1,6 @@
 # StreamRS 0.3.0-rc.1 config reference
 
-StreamRS **0.3.0-rc.3** targets RuneLite **1.13.10**. [Catalog 2](catalog-v2.json) enables all eleven observation types over HTTPS. Changing catalog versions requires separate local consent, even for the same event, account and URLs. Approval replaces the old delivery queue. Version 1 retains the original game-message restriction over HTTPS. Development version 1 also accepts the original nine events on loopback. For either version, evidence requires the development launch with literal loopback addresses for the selected URL, config sender and upload destination.
+StreamRS **0.3.0-rc.3** targets RuneLite **1.13.10**. [Catalog 2](catalog-v2.json) enables all eleven observation types over HTTPS. Changing catalog versions requires separate local consent, even for the same event, account and URLs. Approval replaces the old delivery queue. Version 1 accepts the original nine events. Either version may request evidence, subject to local approval. Screenshots require HTTPS delivery (schema 1).
 
 ## Config document
 
@@ -10,7 +10,7 @@ Serve one UTF-8 JSON object at the event config URL. The 64 KiB limit applies to
 | --- | --- |
 | `schemaVersion`, `catalogVersion` | Use schema 1 for HTTP or [schema 2 for WebSockets](live.md) and catalog 2. Legacy catalog 1 is also accepted. |
 | `eventId`, `configNonce` | Strings matching `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. Keep `eventId` stable for the event. Issue a new `configNonce` for each changed config. |
-| `uploadUrl` | Approved submission endpoint, at most 2,048 UTF-8 bytes. Use HTTPS (schema 1) or WSS (schema 2). You can use literal loopback HTTP or WS (`127.0.0.1` or `[::1]`) in the development launch. Credentials and fragments are rejected. The client lowercases the HTTPS host, removes the default port, and uses `/` for an empty path. It rejects URLs the HTTP client would further rewrite. Path and query are part of the approved destination. |
+| `uploadUrl` | Approved submission endpoint, at most 2,048 UTF-8 bytes. Use HTTPS (schema 1) or WSS (schema 2). Only the test launcher, which is not part of the plugin, accepts literal loopback HTTP or WS (`127.0.0.1` or `[::1]`). Credentials and fragments are rejected. The client lowercases the HTTPS host, removes the default port, and uses `/` for an empty path. It rejects URLs the HTTP client would further rewrite. Path and query are part of the approved destination. |
 | `offeredCategories` | One or more distinct supported category keys from the event catalog. Each rule's category and each requested evidence category must be offered here. |
 | `rules` | Array of 0–64 rules with distinct `id` values. Each `event` key allows up to 16 rules, counting Webhook and aggregate rules together. An empty array enables maintenance traffic within valid approval and pauses gameplay reports. |
 
@@ -41,9 +41,9 @@ On `matches` for `text`, optionally supply `"captures":{"quantity":1,"item_kind"
 
 Every live event below accepts all five callback types subject to the field eligibility table. `Count` needs only an eligible rule match. An exportable integer supports `Sum`, `Max` and `Distinct`. An exportable string or boolean supports `Distinct`. An exportable array can only be used by `Webhook`. A filter-only field supports no field-taking callback. `Min` is unavailable.
 
-| Event key | Category | When emitted | Loopback-only Webhook evidence |
+| Event key | Category | When emitted | Webhook evidence |
 | --- | --- | --- | --- |
-| `game_message` | `game_messages` | A game or spam message passes normalization and the catalog restrictions. | Loopback `screenshot`, optionally `watermark`. |
+| `game_message` | `game_messages` | A game or spam message passes normalization and the catalog restrictions. | `screenshot`, optionally `watermark`. |
 | `npc_ground_loot` | `loot` | A RuneLite NPC ground-loot notification reports 1–32 item stacks. | None. |
 | `activity_loot` | `activity_loot` | Catalog 2 only. Loot Tracker emits a supported activity reward with 1–32 stacks. | None. |
 | `server_npc_loot` | `loot` | A script-reported RuneLite NPC loot notification reports 1–32 stacks. Covers some loot delivered directly to the player, including eligible pickpockets. | None. |

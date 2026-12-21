@@ -226,7 +226,7 @@ public class RcReferenceTest
     private static void assertRejected(JsonObject config, boolean expanded)
     {
         assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(config.toString()),
-            expanded ? FixtureEndpoint::parse : Wire::endpoint, expanded));
+            expanded ? FixtureEndpoint::parse : Wire::endpoint));
     }
 
     private static JsonObject rule(JsonObject config, String id)
@@ -278,7 +278,7 @@ public class RcReferenceTest
             recorder.config = config;
             http = StreamSession.httpClient(new OkHttpClient.Builder()).addInterceptor(recorder).build();
             session = new StreamSession(new LocalState(directory), http, clock, clock::nanoseconds,
-                expanded ? FixtureEndpoint::parse : Wire::endpoint, expanded);
+                expanded ? FixtureEndpoint::parse : Wire::endpoint);
             session.start();
             session.setAccount(ACCOUNT, "Fixture player");
             session.setEventUrl(expanded ? "http://127.0.0.1:8765/config" : "https://event.example/config");

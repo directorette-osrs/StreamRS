@@ -74,11 +74,11 @@ enum ObservationType
         }
     }
 
-    static ObservationType lookup(String key, boolean expandedCatalog)
+    static ObservationType lookup(String key)
     {
         for (ObservationType type : values())
         {
-            if (type.key.equals(key) && (expandedCatalog || type == GAME_MESSAGE))
+            if (type.key.equals(key))
             {
                 return type;
             }
@@ -86,20 +86,14 @@ enum ObservationType
         throw new IllegalArgumentException("Unsupported event");
     }
 
-    static Set<String> categories(boolean expandedCatalog)
+    static Set<String> categories()
     {
         Set<String> categories = new LinkedHashSet<>();
         for (ObservationType type : values())
         {
-            if (expandedCatalog || type == GAME_MESSAGE)
-            {
-                categories.add(type.category);
-            }
+            categories.add(type.category);
         }
-        if (expandedCatalog)
-        {
-            categories.add(SCREENSHOTS);
-        }
+        categories.add(SCREENSHOTS);
         return categories;
     }
 

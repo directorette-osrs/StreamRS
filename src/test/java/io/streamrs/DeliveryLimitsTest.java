@@ -239,7 +239,7 @@ public class DeliveryLimitsTest
     private void openSession() throws IOException
     {
         session = new StreamSession(new LocalState(stateDirectory), http, time, () -> time.nanos,
-            FixtureEndpoint::parse, true);
+            FixtureEndpoint::parse);
         session.start();
         session.setAccount(ACCOUNT, "Player");
     }

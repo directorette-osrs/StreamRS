@@ -51,7 +51,14 @@ import okhttp3.OkHttpClient;
 )
 public class StreamRsPlugin extends Plugin
 {
-    static StreamSession sessionOverride;
+    interface SessionFactory
+    {
+        StreamSession create(OkHttpClient runeLiteHttp) throws IOException;
+    }
+
+    // RuneLite only loads direct subclasses of Plugin, so a different session cannot come from a subclass.
+    static SessionFactory sessions =
+        http -> StreamSession.production(new LocalState(RuneLite.RUNELITE_DIR.toPath()), http);
 
     @Inject
     private Client client;
@@ -89,20 +96,16 @@ public class StreamRsPlugin extends Plugin
     {
         if (session == null)
         {
-            session = sessionOverride == null
-                ? StreamSession.production(new LocalState(RuneLite.RUNELITE_DIR.toPath()), httpClient) : sessionOverride;
+            session = sessions.create(httpClient);
         }
         updateScreenshotVisibility();
         session.setLootTrackerActive(pluginManager.getPlugins().stream()
             .anyMatch(plugin -> plugin instanceof LootTrackerPlugin && pluginManager.isPluginActive(plugin)));
         session.start();
-        if (sessionOverride != null)
+        if (screenshots == null)
         {
-            if (screenshots == null)
-            {
-                screenshots = new RuneLiteScreenshot(client, drawManager, worker, clientThread::invoke,
-                    session::reportDiagnostic);
-            }
+            screenshots = new RuneLiteScreenshot(client, drawManager, worker, clientThread::invoke,
+                session::reportDiagnostic);
         }
         observations = new RuneLiteObservations(client, session, screenshots);
         enabled = true;

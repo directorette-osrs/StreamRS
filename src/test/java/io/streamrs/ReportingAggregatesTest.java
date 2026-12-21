@@ -254,7 +254,7 @@ public class ReportingAggregatesTest
 
     private void open(long account) throws Exception
     {
-        session = new StreamSession(new LocalState(state), http, clock, clock.nanoseconds::get, FixtureEndpoint::parse, true);
+        session = new StreamSession(new LocalState(state), http, clock, clock.nanoseconds::get, FixtureEndpoint::parse);
         session.start();
         session.setAccount(account, "Player " + account);
     }

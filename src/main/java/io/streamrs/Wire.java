@@ -280,12 +280,6 @@ final class Wire
         }
     }
 
-    static boolean isLoopback(URI uri)
-    {
-        String host = uri.getHost();
-        return "127.0.0.1".equals(host) || "[::1]".equals(host);
-    }
-
     static URI endpoint(String text)
     {
         require(!text.isBlank() && bytes(text).length <= 2048, "Enter a valid HTTPS URL");

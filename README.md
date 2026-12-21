@@ -59,11 +59,11 @@ To serve a different file or restart the server after a code change, press **Ctr
 
 ## Current catalog
 
-Use `"schemaVersion": 1, "catalogVersion": 2` and a new nonce for HTTPS rules covering all eleven event types. See the [machine-readable HTTPS catalog](design/catalog-v2.json) and [Fishing and loot example](fixtures/fishing-loot.json). For remote use, replace the example's loopback upload URL with your approved HTTPS endpoint. Changing catalog versions requires separate sharing approval and clears the old delivery queue on approval. Version 1 retains the original Forestry restriction over HTTPS.
+Use `"schemaVersion": 1, "catalogVersion": 2` and a new nonce for HTTPS rules covering all eleven event types. See the [machine-readable HTTPS catalog](design/catalog-v2.json) and [Fishing and loot example](fixtures/fishing-loot.json). For remote use, replace the example's loopback upload URL with your approved HTTPS endpoint. Changing catalog versions requires separate sharing approval and clears the old delivery queue on approval. Version 1 covers the original nine events; activity loot, varbit and VarPlayer changes need version 2.
 
-The following evidence combinations are available only in the loopback development launch. Omit evidence in HTTPS configs.
+A rule may request the following evidence over HTTPS. Screenshots are multipart attachments, so WebSocket (schema 2) configs cannot request them.
 
-| Loopback event | Evidence and required selectors |
+| Event | Evidence and required selectors |
 | --- | --- |
 | `game_message` | `screenshot` with the required positive text filter. |
 | `npc_hit` | `equipment` with a positive `npc_id` equality, `is_mine eq true`, and a predicate that requires positive `amount`. |
@@ -71,7 +71,7 @@ The following evidence combinations are available only in the loopback developme
 | `equipment_changed` | `equipment` with a positive `item_id` equality on the local worn container. |
 | `inventory_changed` | `screenshot` with a positive `item_id` equality, `count_before eq 0`, and a predicate that requires positive `count_after`. |
 
-A rule may add `watermark` wherever it also requests `screenshot`. Each snapshot action requires its corresponding category to be offered and allowed as well as local approval for full snapshots. The Beta evidence combinations remain loopback-only pending Plugin Hub review.
+A rule may add `watermark` wherever it also requests `screenshot`. Each snapshot action requires its corresponding category to be offered and allowed as well as local approval for full snapshots. Plugin Hub review of these evidence combinations is still outstanding.
 
 Example config for an organizer serving JSON over HTTPS.
 
