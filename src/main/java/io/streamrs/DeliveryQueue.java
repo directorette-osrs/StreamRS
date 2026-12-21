@@ -379,8 +379,7 @@ final class DeliveryQueue
         stopped.add(key);
         try
         {
-            journal.fenceRevocation(key, approval.sequence);
-            revocations.put(key, key + "." + approval.sequence + ".revoked");
+            revocations.put(key, journal.fenceRevocation(key, approval.sequence));
             return true;
         }
         catch (IOException e)
