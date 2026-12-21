@@ -8,7 +8,16 @@ file('src/main/resources/io/streamrs/release.properties').withInputStream { rele
 version = releaseProperties.getProperty('version')
 
 def runeLiteVersion = providers.gradleProperty('runeliteVersion').getOrElse('1.13.10')
-def launcherCache = providers.gradleProperty('runeliteCache')
+def versionJars = [
+    "client-${runeLiteVersion}.jar",
+    "runelite-api-${runeLiteVersion}-runtime.jar",
+    "injected-client-${runeLiteVersion}.jar"
+]
+// Build against the local RuneLite launcher cache when it holds this version, otherwise resolve from Maven.
+def defaultCache = new File(System.getProperty('user.home'), '.runelite/repository2')
+def requestedCache = providers.gradleProperty('runeliteCache')
+def launcherCache = requestedCache.isPresent() ? file(requestedCache.get())
+    : versionJars.every { new File(defaultCache, it).isFile() } ? defaultCache : null
 
 sourceSets {
     fixtureServer
@@ -23,26 +32,20 @@ repositories {
 }
 
 dependencies {
-    def fixtureCache = launcherCache.getOrElse("${System.getProperty('user.home')}/.runelite/repository2")
-    def fixtureGson = new File(file(fixtureCache), 'gson-2.8.5.jar')
+    def fixtureGson = new File(launcherCache ?: defaultCache, 'gson-2.8.5.jar')
     fixtureServerImplementation fixtureGson.isFile() ? files(fixtureGson) : 'com.google.code.gson:gson:2.8.5'
-    if (launcherCache.isPresent()) {
+    if (launcherCache != null) {
         // The RuneLite launcher already verifies these artifacts before caching them.
-        def cacheDir = file(launcherCache.get())
-        def installedVersion = [
-            "client-${runeLiteVersion}.jar",
-            "runelite-api-${runeLiteVersion}-runtime.jar",
-            "injected-client-${runeLiteVersion}.jar"
-        ].collect { new File(cacheDir, it) }
+        def installedVersion = versionJars.collect { new File(launcherCache, it) }
         def missingJars = installedVersion.findAll { !it.isFile() }
         if (!missingJars.isEmpty()) {
             throw new GradleException(
-                "RuneLite ${runeLiteVersion} is incomplete in ${cacheDir}. " +
+                "RuneLite ${runeLiteVersion} is incomplete in ${launcherCache}. " +
                 "Missing: ${missingJars*.name.join(', ')}. " +
                 'Launch RuneLite to populate the cache or pass -PruneliteVersion=<installed version> to match it.'
             )
         }
-        def installedClient = fileTree(cacheDir) {
+        def installedClient = fileTree(launcherCache) {
             include '*.jar'
             exclude 'client-*.jar', 'runelite-api-*.jar', 'injected-client-*.jar'
         }
