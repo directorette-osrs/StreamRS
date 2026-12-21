@@ -12,7 +12,7 @@ Run from the repository root in PowerShell. Extra arguments go to Gradle; quote 
 - `.\tools\dev.ps1 check <config> [cases]` compiles a config offline and replays cases. Add `-Ploopback` for fixtures.
 - `.\tools\dev.ps1 serve <fixture>` starts the loopback fixture server (long-running).
 - `.\tools\dev.ps1 run` launches RuneLite against the fixture server (long-running).
-- `.\tools\dev.ps1 live-check` runs the Python TLS live check.
+- `.\tools\dev.ps1 live-check` runs the tests, then the TLS loopback live check (about 2 minutes).
 - `.\tools\dev.ps1 bump <version>` sets the plugin version.
 
 ## Rules

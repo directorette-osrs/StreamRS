@@ -1,10 +1,12 @@
 package io.streamrs;
 
 import com.google.gson.JsonObject;
-import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyStore;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.concurrent.atomic.AtomicLong;
@@ -14,6 +16,8 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 
@@ -21,13 +25,17 @@ import static org.junit.Assert.*;
 
 public final class LiveCheck
 {
-    private static String url;
-    private static final OkHttpClient HTTP = StreamSession.httpClient(new OkHttpClient.Builder()).build();
+    private static final char[] PASSWORD = "changeit".toCharArray();
+    private static OkHttpClient HTTP;
+    private static SSLContext tls;
     private static final String WILLOW = "You get some willow logs.";
     private static final Map<String, Boolean> ALLOW = Map.of("game_messages", true);
 
     public static void main(String[] args) throws Exception
     {
+        // Must precede the first client, which reads the default trust store once.
+        tls = trustLoopbackCertificate(Path.of("build", "live-tls.p12"));
+        HTTP = StreamSession.httpClient(new OkHttpClient.Builder()).build();
         try
         {
             run(false, false);
@@ -45,49 +53,58 @@ public final class LiveCheck
         }
     }
 
-    private static String get(String path) throws IOException
+    // One throwaway certificate serves the receiver and is the only one this JVM trusts.
+    private static SSLContext trustLoopbackCertificate(Path store) throws Exception
     {
-        try (var response = HTTP.newCall(new Request.Builder().url(url + path).build()).execute())
+        Files.createDirectories(store.getParent());
+        Files.deleteIfExists(store);
+        String keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
+        Process process = new ProcessBuilder(keytool, "-genkeypair", "-alias", "fixture", "-keyalg", "RSA",
+            "-keysize", "2048", "-validity", "2", "-dname", "CN=localhost", "-ext", "SAN=IP:127.0.0.1",
+            "-storetype", "PKCS12", "-keystore", store.toString(), "-storepass", new String(PASSWORD))
+            .inheritIO().start();
+        assertEquals("keytool failed", 0, process.waitFor());
+        System.setProperty("javax.net.ssl.trustStore", store.toAbsolutePath().toString());
+        System.setProperty("javax.net.ssl.trustStorePassword", new String(PASSWORD));
+        KeyStore keys = KeyStore.getInstance("PKCS12");
+        try (InputStream input = Files.newInputStream(store))
         {
-            assertEquals(200, response.code());
-            return response.body().string();
+            keys.load(input, PASSWORD);
         }
+        KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        factory.init(keys, PASSWORD);
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(factory.getKeyManagers(), null, null);
+        return context;
     }
 
     private static void run(boolean http, boolean load) throws Exception
     {
         Path dir = Files.createTempDirectory(Path.of("build"), "load-");
-        Path config = Files.copy(Path.of("fixtures/live.json"), dir.resolve("live.json"));
-        List<String> command = new ArrayList<>(List.of("py", "-3", "tools/live.py", config.toString(),
-            "--tls", "--ready", dir.resolve("ready").toString(), "--db", dir.resolve("records.db").toString()));
-        if (load)
-        {
-            // Keep aggregate window boundaries out of the timed comparison.
-            JsonObject timed = Wire.object(Files.readAllBytes(config));
-            timed.getAsJsonArray("rules").remove(1);
-            Files.writeString(config, timed.toString());
-            command.addAll(List.of("--load", "--drop", "--outage", "6"));
-        }
-        else if (!http)
-        {
-            command.addAll(List.of("--drop", "--outage", "2"));
-        }
-        if (http)
-        {
-            command.add("--http");
-        }
-        Process server = new ProcessBuilder(command).inheritIO().start();
+        Path config = dir.resolve("live.json");
         List<StreamSession> clients = new ArrayList<>();
-        try
+        try (ConfigStub server = new ConfigStub(config, 0, dir.resolve("screenshots"), null, tls))
         {
-            await(() -> {
-                assertTrue(server.isAlive());
-                return Files.exists(dir.resolve("ready"));
-            }, clients);
-            url = "https://127.0.0.1:" + Files.readString(dir.resolve("ready"));
+            String url = server.url().toString();
+            String upload = (http ? "https://" : "wss://") + server.url().getAuthority() + "/live";
+            String text = Files.readString(Path.of("fixtures/live.json")).replace("ws://127.0.0.1:8765/live", upload);
+            Files.writeString(config, http ? text.replace("\"schemaVersion\": 2", "\"schemaVersion\": 1") : text);
+            if (load)
+            {
+                // Keep aggregate window boundaries out of the timed comparison.
+                JsonObject timed = Wire.object(Files.readAllBytes(config));
+                timed.getAsJsonArray("rules").remove(1);
+                Files.writeString(config, timed.toString());
+                server.quiet();
+                server.dropOnce(message -> message.get("sequence").getAsInt() == 3, Duration.ofSeconds(6));
+            }
+            else if (!http)
+            {
+                server.dropOnce(message -> true, Duration.ofSeconds(2));
+            }
             if (!load)
             {
-                exercise(http, clients, dir, config);
+                exercise(http, clients, dir, config, server);
                 return;
             }
             for (long id = 1; id <= 149; id++)
@@ -97,7 +114,7 @@ public final class LiveCheck
                 clients.add(client);
                 client.start();
                 client.setAccount(id, "Player");
-                client.setEventUrl(url + "/config");
+                client.setEventUrl(url);
             }
             await(() -> clients.stream().allMatch(c -> c.view().active != null), clients);
             for (StreamSession c : clients)
@@ -137,24 +154,21 @@ public final class LiveCheck
                 feeder.shutdown();
             }
             await(() -> clients.stream().allMatch(c -> c.view().queueDepth == 0), clients);
-            String stats = get("/stats");
+            JsonObject stats = server.stats();
             System.out.println((http ? "HTTPS " : "WSS ") + stats + " duration=" + (System.nanoTime() - start) / 1e9
                 + " drops=" + clients.stream().mapToLong(c -> c.view().dropped).sum());
-            JsonObject counts = Wire.object(Wire.bytes(stats));
-            assertEquals(149 * 8, counts.get("observation").getAsInt());
-            assertEquals(149, counts.get("permission_snapshot").getAsInt());
-            assertTrue(counts.get("duplicates").getAsInt() > 0);
+            assertEquals(149 * 8, stats.get("observation").getAsInt());
+            assertEquals(149, stats.get("permission_snapshot").getAsInt());
+            assertTrue(stats.get("duplicates").getAsInt() > 0);
         }
         finally
         {
             clients.forEach(StreamSession::suspend);
-            server.descendants().forEach(ProcessHandle::destroy);
-            server.destroy();
-            server.waitFor();
         }
     }
 
-    private static void exercise(boolean http, List<StreamSession> clients, Path dir, Path config) throws Exception
+    private static void exercise(boolean http, List<StreamSession> clients, Path dir, Path config,
+        ConfigStub server) throws Exception
     {
         AtomicLong seconds = new AtomicLong();
         Clock clock = new Clock()
@@ -168,7 +182,7 @@ public final class LiveCheck
         clients.add(first);
         first.start();
         first.setAccount(1L, "One");
-        first.setEventUrl(url + "/config");
+        first.setEventUrl(server.url().toString());
         await(() -> first.view().active != null, clients);
         first.approve(first.view(), clock.instant().plusSeconds(600), ALLOW);
         first.observe(1L, "SPAM", WILLOW);
@@ -204,13 +218,13 @@ public final class LiveCheck
         c.setPermission(c.view(), "game_messages", true);
         seconds.addAndGet(6);
         await(() -> c.view().queueDepth == 0, clients);
-        JsonObject stats = Wire.object(Wire.bytes(get("/stats")));
+        JsonObject stats = server.stats();
         assertEquals(1, stats.get("observation").getAsInt());
         assertEquals(1, stats.get("aggregate_summary").getAsInt());
         assertEquals(2, stats.get("permission_change").getAsInt());
-        String records = get("/records");
-        assertTrue(records.contains("\"value\": 1"));
-        assertTrue(records.indexOf("\"allowed\": false") < records.indexOf("\"allowed\": true"));
+        String records = server.records();
+        assertTrue(records.contains("\"value\":1"));
+        assertTrue(records.indexOf("\"allowed\":false") < records.indexOf("\"allowed\":true"));
         if (http)
         {
             return;
@@ -221,37 +235,37 @@ public final class LiveCheck
         await(() -> c.view().configFailures == 1, clients);
         seconds.addAndGet(6);
         await(() -> c.view().queueDepth == 0, clients);
-        assertTrue(get("/records").contains("invalid_config"));
+        assertTrue(server.records().contains("invalid_config"));
         assertEquals("willow-1", c.view().active.nonce);
         Files.writeString(config, oak);
         await(() -> c.view().active.nonce.equals("oak-1"), clients);
         seconds.addAndGet(6);
         await(() -> c.view().queueDepth == 0, clients);
-        assertTrue(get("/records").contains("\"outcome\": \"active\""));
+        assertTrue(server.records().contains("\"outcome\":\"active\""));
         c.observe(1L, "SPAM", WILLOW);
         assertEquals(0, c.view().queueDepth);
         c.observe(1L, "SPAM", "You get some oak logs.");
         seconds.addAndGet(6);
         await(() -> c.view().queueDepth == 0, clients);
-        assertTrue(get("/records").contains("\"matchedConfigNonce\": \"oak-1\""));
+        assertTrue(server.records().contains("\"matchedConfigNonce\":\"oak-1\""));
         Files.writeString(config, oak.replace("oak-1", "extra").replace("[\"game_messages\"]", "[\"game_messages\",\"xp\"]"));
         await(() -> c.view().pending, clients);
         assertEquals("oak-1", c.view().active.nonce);
         seconds.addAndGet(6);
         await(() -> c.view().queueDepth == 0, clients);
-        assertTrue(get("/records").contains("pending_approval"));
+        assertTrue(server.records().contains("pending_approval"));
         c.approve(c.view(), clock.instant().plusSeconds(60), Map.of("game_messages", true, "xp", false));
         assertEquals("extra", c.view().active.nonce);
         seconds.addAndGet(6);
         await(() -> c.view().queueDepth == 0, clients);
-        Files.writeString(config, oak.replace("oak-1", "move").replace("ws://", "http://")
+        Files.writeString(config, oak.replace("oak-1", "move").replace("wss://", "https://")
             .replace("\"schemaVersion\": 2", "\"schemaVersion\": 1"));
         await(() -> c.view().pending, clients);
         assertEquals("wss", c.view().active.uploadUrl.getScheme());
         assertEquals("https", c.view().offered.uploadUrl.getScheme());
         seconds.addAndGet(6);
         await(() -> c.view().queueDepth == 0, clients);
-        assertTrue(get("/records").contains("receiver_change"));
+        assertTrue(server.records().contains("receiver_change"));
         c.stopSharing(c.view());
         assertTrue(c.view().connection.endsWith("offline"));
     }

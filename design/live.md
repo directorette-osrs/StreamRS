@@ -39,34 +39,32 @@ Batch, byte, event and durable queue limits are shared with POST. Preserve the a
 
 ## Try the receiver on Windows
 
-Use PowerShell from the repository root. The demo requires Python 3.11+ and aiohttp. It binds only to IPv4 loopback. Its SQLite table stores each unique message as a row. The demo has no enrollment or authentication and exposes local records to other local processes. Use synthetic data. The default database is in memory. Add `--db build/demo.db` for persistence across server restarts.
+Use PowerShell from the repository root. The fixture server accepts both HTTPS-style POSTs and WebSockets, and binds only to IPv4 loopback. It keeps unique messages in memory until it stops. It has no enrollment or authentication and exposes its records to other local processes, so use synthetic data.
 
-**Terminal 1** runs the receiver. The optional `--drop` commits the first observation then breaks the connection before sending its receipt.
+**Terminal 1** runs the receiver. The optional `-PfixtureDrop` commits the first observation then breaks the connection before sending its receipt.
 
 ```powershell
-py -3 -m pip install --target build/ws-python aiohttp==3.13.3
-$env:PYTHONPATH = "$PWD\build\ws-python"
 Copy-Item fixtures/live.json build/live-demo.json -Force
-py -3 tools/live.py build/live-demo.json --port 8877 --drop
+.\tools\dev.ps1 serve build/live-demo.json -PfixtureDrop
 ```
 
-**Terminal 2** runs RuneLite. Enable StreamRS, sign in, select **Review sharing**, verify `ws://127.0.0.1:8877/live` and allow game messages. Live fixtures require manual approval.
+**Terminal 2** runs RuneLite. Enable StreamRS, sign in, select **Review sharing**, verify `ws://127.0.0.1:8765/live` and allow game messages. Live fixtures require manual approval.
 
 ```powershell
 $env:JAVA_HOME = "$HOME\.jdks\temurin-11.0.26"
-.\tools\dev.ps1 run "-PfixtureUrl=http://127.0.0.1:8877/config" "-PfixtureState=build/live-state"
+.\tools\dev.ps1 run "-PfixtureState=build/live-state"
 ```
 
 **Terminal 3** can switch from willow to oak once the first submission arrives. Watch terminal 1 for the activation receipt. A willow observation before the switch exercises the lost acknowledgment. Check the duplicate and observation counts after recovery.
 
 ```powershell
 (Get-Content -Raw fixtures/live.json).Replace('willow','oak') | Set-Content -Encoding utf8 build/live-demo.json
-Invoke-RestMethod http://127.0.0.1:8877/stats
+Invoke-RestMethod http://127.0.0.1:8765/stats
 ```
 
 ## Automated checks
 
-Run this in one PowerShell terminal from the repository root. The script uses Python 3, Git for Windows OpenSSL, JDK 11 and the RuneLite launcher cache. It creates a two-day loopback certificate under build and uses a separate trust store only for the test JVM. The checks start their own receivers on free ports. The ordinary Gradle test task does not need Python.
+Run this in one PowerShell terminal from the repository root. The check needs JDK 11 and the RuneLite launcher cache. It creates a two-day loopback certificate under build with the JDK's keytool and trusts it only in the check's own JVM. The receivers run in that JVM on free ports.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tools\dev.ps1 live-check
@@ -75,6 +73,8 @@ powershell -ExecutionPolicy Bypass -File .\tools\dev.ps1 live-check
 The functional run compares permission order, one matching observation and a completed Count window. It interrupts WSS after commit, restarts against the same journal during the outage, checks another account, then replays. Idle offers exercise rejection, activation, the next match, scope expansion and transport change.
 
 ## 149-client TLS loopback run, December 14, 2026
+
+These figures were measured with the earlier Python and SQLite receiver in a separate process.
 
 Each transport ran 149 independent Java StreamSession instances with separate durable stores. Each player generated eight willow inputs at five-second intervals with the normal five-second batching delay. The harness pumps due batches before adding the next sample. It omits the Count rule for timing so wall-clock minute boundaries cannot change the workload. The first committed third-round observation triggered a lost acknowledgment and six seconds of HTTP 503 responses, including failed upgrades. All open WebSockets were disconnected. Retries and queue coalescing change the number of wire batches.
 
