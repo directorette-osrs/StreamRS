@@ -24,8 +24,8 @@ public final class ConfigCheck
         EventConfig config;
         if (args[0].equals("loopback"))
         {
-            config = EventConfig.parse(bytes, FixtureEndpoint::parse, true);
-            Wire.require(Wire.isLoopback(config.uploadUrl), "Loopback checks require a loopback destination");
+            config = EventConfig.parse(bytes, FixtureEndpoint::parse);
+            Wire.require(FixtureEndpoint.isLoopback(config.uploadUrl), "Loopback checks require a loopback destination");
         }
         else
         {
@@ -50,7 +50,7 @@ public final class ConfigCheck
             {
                 JsonObject sample = Wire.object(cases.get(i));
                 Wire.keys(sample, Set.of("event", "fields", "outputs"), Set.of("contributions"));
-                ObservationType type = ObservationType.lookup(Wire.field(sample.get("event")), true);
+                ObservationType type = ObservationType.lookup(Wire.field(sample.get("event")));
                 JsonObject fields = sampleFields(type, Wire.object(sample.get("fields")));
                 EventConfig.Match match = config.evaluate(type, fields);
                 check("outputs", Wire.object(sample.get("outputs")), match.outputs);

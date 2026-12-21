@@ -70,7 +70,7 @@ final class ReportingAggregates
     {
         Wire.keys(message, Set.of("kind", "id", "createdAt", "eventType", "ruleId", "callback", "configNonce",
             "permissionSeq", "windowStart", "windowEnd", "value"), Set.of("truncated"));
-        ObservationType.lookup(Wire.field(message.get("eventType")), true);
+        ObservationType.lookup(Wire.field(message.get("eventType")));
         Wire.token(message.get("ruleId"));
         Wire.token(message.get("configNonce"));
         Instant start = DeliveryJournal.timestamp(Wire.string(message.get("windowStart"), 64));

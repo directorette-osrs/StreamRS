@@ -216,7 +216,7 @@ public class GoldenSessionTest
     // The one place that knows how the development launcher builds a session.
     private void newSession() throws IOException
     {
-        session = new StreamSession(new LocalState(directory), http, clock, nanos::get, FixtureEndpoint::parse, true);
+        session = new StreamSession(new LocalState(directory), http, clock, nanos::get, FixtureEndpoint::parse);
         session.start();
         session.setAccount(42L, "Golden player");
     }

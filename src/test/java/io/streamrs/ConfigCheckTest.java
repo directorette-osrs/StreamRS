@@ -56,7 +56,7 @@ public class ConfigCheckTest
         assertThrows(IllegalArgumentException.class,
             () -> ConfigCheck.main(new String[]{"production", fixture}));
         ConfigCheck.main(new String[]{"loopback", fixture});
-        EventConfig config = EventConfig.parse(Files.readAllBytes(Path.of(fixture)), FixtureEndpoint::parse, true);
+        EventConfig config = EventConfig.parse(Files.readAllBytes(Path.of(fixture)), FixtureEndpoint::parse);
         String sample = "{\"cases\":[{\"event\":\"game_message\","
             + "\"fields\":{\"message_type\":\"SPAM\",\"text\":\"You get some willow logs.\"},"
             + "\"outputs\":{\"willow\":{\"type\":\"SPAM\"}},"

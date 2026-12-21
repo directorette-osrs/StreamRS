@@ -330,10 +330,6 @@ public class StreamSessionTest
     {
         startFixtureSession();
         String fixture = screenshotConfig();
-        assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(fixture),
-            FixtureEndpoint::parse, false));
-        assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(fixture.replace(
-            "http://127.0.0.1:8765/recorded-submissions", UPLOAD)), FixtureEndpoint::parse, true));
         load(fixture, "http://127.0.0.1:8765/config", "screenshot-smoke-1");
         approve();
         Widget split = chatWidget(false);
@@ -397,7 +393,7 @@ public class StreamSessionTest
                 stub.url().resolve("/recorded-submissions").toString()));
             LocalState state = new LocalState(client);
             state.setEventUrl(stub.url().toString());
-            session = new StreamSession(state, http, time, time.nanoseconds::get, FixtureEndpoint::parse, true);
+            session = new StreamSession(state, http, time, time.nanoseconds::get, FixtureEndpoint::parse);
             session.start();
             session.setAccount(42L, "First player");
             await(() -> session.view().active != null);
@@ -544,11 +540,12 @@ public class StreamSessionTest
     {
         String configUrl = "http://127.0.0.1:8765/config";
         session.suspend();
-        session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get,
-            FixtureEndpoint::parse, true, java.net.URI.create(configUrl), message -> {});
+        LocalState state = new LocalState(directory);
+        session = new StreamSession(state, http, time, time.nanoseconds::get, FixtureEndpoint::parse);
         session.start();
         session.setAccount(42L, "First player");
         load(screenshotConfig(), configUrl, "screenshot-smoke-1");
+        FixtureApproval.apply(session, state, java.net.URI.create(configUrl), time.instant());
         assertTrue(session.view().approval.allows("game_messages"));
         assertFalse(session.view().approval.allows("screenshots"));
         session.observe(42L, "GAMEMESSAGE", OAK, (visibility, allowed, done) -> fail("Screenshots require opt-in"));
@@ -1138,17 +1135,15 @@ public class StreamSessionTest
     }
 
     @Test
-    public void rejectsFixtureOnlyEventsInProductionAndIllTypedFiltersInFixture() throws Exception
+    public void rejectsIllTypedFilters() throws Exception
     {
         String smoke = smokeConfig();
-        assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(smoke),
-            FixtureEndpoint::parse, false));
         assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(smoke.replace("1521", "\"1521\"")),
-            FixtureEndpoint::parse, true));
+            FixtureEndpoint::parse));
         assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(smoke.replace("\"ne\"", "\"gt\"")),
-            FixtureEndpoint::parse, true));
+            FixtureEndpoint::parse));
         assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(smoke.replace("\"inventory\", ", "")),
-            FixtureEndpoint::parse, true));
+            FixtureEndpoint::parse));
     }
 
     @Test
@@ -1161,17 +1156,20 @@ public class StreamSessionTest
             LocalState state = new LocalState(directory);
             state.setEventUrl(stub.url().toString());
             session = new StreamSession(state, http, time, time.nanoseconds::get,
-                FixtureEndpoint::parse, true, stub.url(), diagnostics::add);
+                FixtureEndpoint::parse, diagnostics::add);
             session.start();
             assertEquals("plugin enabled.", diagnostics.poll(2, TimeUnit.SECONDS));
             assertEquals("Loading event config…", diagnostics.poll(2, TimeUnit.SECONDS));
             assertEquals("config loaded (" + SMOKE_NONCE + ").", diagnostics.poll(2, TimeUnit.SECONDS));
-            assertEquals("waiting for OSRS login to enable localhost sharing.", diagnostics.poll(2, TimeUnit.SECONDS));
+            assertEquals("sharing is off. Log into OSRS and select Review sharing.", diagnostics.poll(2, TimeUnit.SECONDS));
             assertNotNull(session.view().offered);
             flush();
             assertNoPost();
 
             session.setAccount(42L, "First player");
+            assertEquals("sharing is off for this account. Select Review sharing to approve categories.",
+                diagnostics.poll());
+            FixtureApproval.apply(session, state, stub.url(), time.instant());
             assertEquals("sharing approved for combat, equipment, game_messages, inventory, location, loot, xp.",
                 diagnostics.poll());
             flush();
@@ -1186,6 +1184,7 @@ public class StreamSessionTest
             session.stopSharing(session.view());
             session.setAccount(null, null);
             session.setAccount(42L, "First player");
+            FixtureApproval.apply(session, state, stub.url(), time.instant());
             observe("SPAM", OAK);
             flush();
             assertNull(session.view().approval);
@@ -1207,11 +1206,11 @@ public class StreamSessionTest
             url = stub.url();
             LocalState state = new LocalState(directory);
             state.setEventUrl(url.toString());
-            session = new StreamSession(state, http, time, time.nanoseconds::get,
-                FixtureEndpoint::parse, true, url, message -> {});
+            session = new StreamSession(state, http, time, time.nanoseconds::get, FixtureEndpoint::parse);
             session.start();
             session.setAccount(42L, "First player");
-            await(() -> session.view().approval != null);
+            await(() -> session.view().active != null);
+            FixtureApproval.apply(session, state, url, time.instant());
             flush();
             participant = take().envelope.get("participantId").getAsString();
         }
@@ -1245,12 +1244,13 @@ public class StreamSessionTest
     {
         session.suspend();
         java.net.URI fixture = java.net.URI.create(FIXTURE_CONFIG);
-        session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get,
-            FixtureEndpoint::parse, true, fixture, message -> {});
+        LocalState state = new LocalState(directory);
+        session = new StreamSession(state, http, time, time.nanoseconds::get, FixtureEndpoint::parse);
         session.start();
         session.setAccount(42L, "First player");
         String smoke = smokeConfig();
         load(oakConfig("remote-receiver", UPLOAD), fixture.toString(), "remote-receiver");
+        FixtureApproval.apply(session, state, fixture, time.instant());
         assertNull(session.view().approval);
         observe("SPAM", OAK);
         flush();
@@ -1260,11 +1260,13 @@ public class StreamSessionTest
         assertEquals(UPLOAD, take().url);
 
         load(smoke, "http://127.0.0.1:8766/config", SMOKE_NONCE);
+        FixtureApproval.apply(session, state, fixture, time.instant());
         assertNull(session.view().approval);
         flush();
         assertNoPost();
 
         load(smoke, fixture.toString(), SMOKE_NONCE);
+        FixtureApproval.apply(session, state, fixture, time.instant());
         assertNotNull(session.view().approval);
         flush();
         assertEquals("permission_snapshot", kind(take().envelope.getAsJsonArray("messages"), 0));
@@ -1288,11 +1290,11 @@ public class StreamSessionTest
                     requests.add(chain.request().method());
                     return chain.proceed(chain.request());
                 }).build();
-            session = new StreamSession(state, client, time, time.nanoseconds::get,
-                FixtureEndpoint::parse, true, stub.url(), ignored -> {});
+            session = new StreamSession(state, client, time, time.nanoseconds::get, FixtureEndpoint::parse);
             session.start();
             session.setAccount(42L, "First player");
-            await(() -> session.view().approval != null);
+            await(() -> session.view().active != null);
+            FixtureApproval.apply(session, state, stub.url(), time.instant());
             flush();
             await(() -> session.view().queueDepth == 0);
             assertEquals("fishing-1", session.view().active.nonce);
@@ -1600,78 +1602,38 @@ public class StreamSessionTest
     }
 
     @Test
-    public void expandedCatalogRequiresLiteralLoopbackConfigSourceAndReceiver() throws Exception
+    public void anHttpsReceiverGetsRichEvidenceOnlyAfterApproval() throws Exception
     {
-        startFixtureSession();
-        String smoke = smokeConfig();
-        recorder.config = smoke;
-        session.setEventUrl(CONFIG);
-        await(() -> session.view().configFailures == 1);
-        assertNull(session.view().active);
-
-        recorder.config = smoke.replace(FIXTURE_UPLOAD, UPLOAD);
-        session.setEventUrl(FIXTURE_CONFIG);
-        await(() -> session.view().configFailures == 2);
-        assertNull(session.view().active);
-
-        load(smoke, FIXTURE_CONFIG, SMOKE_NONCE);
-        assertTrue(session.view().active.requests(ObservationType.INVENTORY_CHANGED));
+        session.suspend();
+        session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get);
+        session.start();
+        session.setAccount(42L, "First player");
+        String config = smokeConfig().replace(FIXTURE_UPLOAD, UPLOAD)
+            .replace("\"offeredCategories\": [", "\"offeredCategories\": [\"screenshots\", ");
+        config = config.replaceFirst("\"output\"", "\"evidence\": [\"screenshot\"], \"output\"");
+        load(config, CONFIG, SMOKE_NONCE);
+        assertNull(session.view().approval);
+        flush();
+        assertNoPost();
+        approve();
+        flush();
+        assertEquals(UPLOAD, take().url);
     }
 
     @Test
-    public void remoteReceiverCannotIntroduceExpandedCatalogThroughAResponse() throws Exception
+    public void aResponseCannotWidenSharingWithoutANewApproval() throws Exception
     {
         startFixtureSession();
         load(oakConfig("game-only", UPLOAD), FIXTURE_CONFIG, "game-only");
-        String replacement = smokeConfig();
+        String replacement = smokeConfig().replace(FIXTURE_UPLOAD, UPLOAD);
         recorder.responseBody = body -> optional(body, "replacementConfig", replacement);
         approve();
         flush();
         assertEquals("permission_snapshot", kind(take().envelope.getAsJsonArray("messages"), 0));
         assertEquals("game-only", session.view().active.nonce);
-        assertFalse(session.view().pending);
-        flush();
-        Post response = take();
-        assertEquals(UPLOAD, response.url);
-        JsonObject receipt = messages(response, "config_receipt").get(0);
-        assertEquals(SMOKE_NONCE, receipt.get("candidateConfigNonce").getAsString());
-        assertEquals("rejected", receipt.get("outcome").getAsString());
-        assertEquals("invalid_config", receipt.get("reason").getAsString());
-    }
-
-    @Test
-    public void regularPlanCannotResumeLegacyExpandedApprovalAndQueueOnRemoteReceiver() throws Exception
-    {
-        startFixtureSession();
-        String config = oakConfig("game-only", UPLOAD);
-        load(config, FIXTURE_CONFIG, "game-only");
-        approve();
-        observe("GAMEMESSAGE", OAK);
-        session.suspend();
-
-        LocalState state = new LocalState(directory);
-        String binding = LocalState.binding(42L, FixtureEndpoint.parse(FIXTURE_CONFIG), EventConfig.parse(Wire.bytes(config)));
-        LocalState.Approval regular = state.approval(binding);
-        LocalState.Approval legacy = new LocalState.Approval(regular.participant, regular.expires,
-            Map.of("game_messages", true, "combat", true), regular.sequence, regular.selection, Set.of());
-        JsonObject saved = Wire.object(Base64.getDecoder().decode(state.queues().get(binding)));
-        JsonArray records = saved.getAsJsonArray("records");
-        JsonObject hit = records.get(1).getAsJsonObject().getAsJsonObject("message");
-        hit.addProperty("eventType", "npc_hit");
-        records.set(1, new DeliveryJournal(directory).encode(new DeliveryProtocol.Record(hit, time.nanoseconds.get()),
-            new java.util.HashSet<>()));
-        String queue = Base64.getEncoder().encodeToString(Wire.bytes(saved.toString()));
-        state.commitDelivery(Map.of(binding, queue), binding, legacy, false, null);
-
-        restartFixture(42L);
-        assertNull(session.view().approval);
-        assertTrue(new LocalState(directory).queues().isEmpty());
-        approve();
-        flush();
-        JsonArray sent = take().envelope.getAsJsonArray("messages");
-        assertEquals(1, sent.size());
-        assertEquals("permission_snapshot", kind(sent, 0));
-        assertEquals(1, sent.get(0).getAsJsonObject().getAsJsonObject("categories").size());
+        assertTrue(session.view().pending);
+        assertEquals(SMOKE_NONCE, session.view().offered.nonce);
+        assertFalse(session.view().approval.permissions.containsKey("inventory"));
     }
 
     @Test
@@ -1769,16 +1731,15 @@ public class StreamSessionTest
     }
 
     @Test
-    public void betaOnlyAllowsLoopbackCatalogPredicatesAndExplicitSnapshotDisclosure() throws Exception
+    public void snapshotEvidenceNeedsExplicitDisclosureAndValidPredicates() throws Exception
     {
         startFixtureSession();
         String beta = Files.readString(Path.of("fixtures", "beta.json"));
-        assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(beta)));
         assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(beta.replace("\"gte\"", "\"lte\"")),
-            FixtureEndpoint::parse, true));
+            FixtureEndpoint::parse));
         assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(
             Wire.bytes(beta.replace("\"inventory\", \"screenshot\", \"watermark\"", "\"inventory\", \"watermark\"")),
-            FixtureEndpoint::parse, true));
+            FixtureEndpoint::parse));
         String alpha = beta.replace("beta-evidence-1", "alpha-scope")
             .replaceAll(",\\s*\"evidence\"\\s*:\\s*\\[[^\\]]*\\]", "");
         load(alpha, "http://127.0.0.1:8765/config", "alpha-scope");
@@ -2037,7 +1998,7 @@ public class StreamSessionTest
     {
         session.suspend();
         session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get,
-            FixtureEndpoint::parse, true);
+            FixtureEndpoint::parse);
         session.start();
         session.setAccount(account, "Fixture player");
         await(() -> http.dispatcher().runningCallsCount() == 0);
@@ -2071,7 +2032,7 @@ public class StreamSessionTest
     {
         session.suspend();
         session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get,
-            FixtureEndpoint::parse, true);
+            FixtureEndpoint::parse);
         session.start();
         session.setAccount(42L, "First player");
     }

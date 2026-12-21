@@ -69,7 +69,7 @@ final class EventConfig
 
     static URI receiver(String text, Function<String, URI> endpoint)
     {
-        // Apply the same URL normalization and loopback policy as the corresponding HTTP handshake.
+        // Apply the same URL normalization and scheme policy as the corresponding HTTP handshake.
         if (text.startsWith("wss://") || text.startsWith("ws://"))
         {
             URI handshake = endpoint.apply("http" + text.substring(2));
@@ -80,10 +80,10 @@ final class EventConfig
 
     static EventConfig parse(byte[] bytes) throws IOException
     {
-        return parse(bytes, Wire::endpoint, false);
+        return parse(bytes, Wire::endpoint);
     }
 
-    static EventConfig parse(byte[] bytes, Function<String, URI> endpoint, boolean expandedCatalog) throws IOException
+    static EventConfig parse(byte[] bytes, Function<String, URI> endpoint) throws IOException
     {
         Wire.require(bytes.length <= MAX_CONFIG_BYTES, "Config exceeds 64 KiB");
         JsonObject root = Wire.object(bytes);
@@ -95,15 +95,15 @@ final class EventConfig
         String nonce = Wire.token(root.get("configNonce"));
         URI uploadUrl = receiver(Wire.string(root.get("uploadUrl"), 2048), endpoint);
         Wire.require(live == isSocket(uploadUrl), "Use schema 2 for WebSocket delivery and schema 1 for HTTP");
-        boolean fixtureCatalog = expandedCatalog && Wire.isLoopback(uploadUrl);
-        Set<String> supportedCategories = ObservationType.categories(extended || fixtureCatalog);
+        Set<String> supportedCategories = ObservationType.categories();
         if (!extended)
         {
             supportedCategories.remove(ObservationType.ACTIVITY_LOOT.category);
             supportedCategories.remove(ObservationType.VARBIT_CHANGED.category);
             supportedCategories.remove(ObservationType.VARPLAYER_CHANGED.category);
         }
-        if (!fixtureCatalog || live)
+        // Screenshots are multipart attachments, which WebSocket delivery does not carry.
+        if (live)
         {
             supportedCategories.remove(ObservationType.SCREENSHOTS);
         }
@@ -120,11 +120,11 @@ final class EventConfig
         for (JsonElement element : Wire.array(root.get("rules"), 0, MAX_RULES))
         {
             JsonObject object = Wire.object(element);
-            ObservationType type = ObservationType.lookup(Wire.field(object.get("event")), extended || fixtureCatalog);
+            ObservationType type = ObservationType.lookup(Wire.field(object.get("event")));
             Wire.require(categories.contains(type.category), "Rule category must be offered");
             List<Rule> eventRules = rules.computeIfAbsent(type, key -> new ArrayList<>());
             Wire.require(eventRules.size() < MAX_RULES_PER_EVENT, "Too many rules for " + type.key);
-            Rule rule = compile(type, object, categories, extended, fixtureCatalog, uploadUrl, endpoint);
+            Rule rule = compile(type, object, categories, extended, uploadUrl, endpoint);
             Wire.require(ruleIds.add(rule.id), "Duplicate rule ID");
             eventRules.add(rule);
         }
@@ -133,8 +133,7 @@ final class EventConfig
     }
 
     private static Rule compile(ObservationType type, JsonObject object, Set<String> categories,
-        boolean extended, boolean fixtureEvidence,
-        URI uploadUrl, Function<String, URI> endpoint)
+        boolean extended, URI uploadUrl, Function<String, URI> endpoint)
     {
         Wire.keys(object, Set.of("id", "event", "where"), Set.of("output", "callback", "evidence"));
         Wire.require(object.has("output") != object.has("callback"), "Choose output or one reporting callback");
@@ -145,7 +144,7 @@ final class EventConfig
             for (JsonElement value : Wire.array(object.get("evidence"), 0, EvidenceAction.values().length))
             {
                 EvidenceAction action = EvidenceAction.lookup(Wire.field(value));
-                Wire.require(fixtureEvidence && categories.contains(action.category) && actions.add(action),
+                Wire.require(categories.contains(action.category) && actions.add(action),
                     "Unsupported or repeated evidence action");
             }
             Wire.require(!actions.contains(EvidenceAction.WATERMARK) || actions.contains(EvidenceAction.SCREENSHOT),

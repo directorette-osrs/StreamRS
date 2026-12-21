@@ -72,7 +72,7 @@ public class CatalogTest
     }
 
     @Test
-    public void remoteEvidenceAndUnboundCapturesAreRejected() throws Exception
+    public void unboundCapturesAreRejected() throws Exception
     {
         String fixture = Files.readString(Path.of("fixtures", "fishing-loot.json"))
             .replace("http://127.0.0.1:8765", "https://event.example");
@@ -82,8 +82,5 @@ public class CatalogTest
         pattern.remove("captures");
         rule.add("output", new JsonArray());
         assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(root.toString())));
-        JsonObject plan = Wire.object(Wire.bytes(fixture));
-        plan.getAsJsonArray("offeredCategories").add("screenshots");
-        assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(plan.toString())));
     }
 }

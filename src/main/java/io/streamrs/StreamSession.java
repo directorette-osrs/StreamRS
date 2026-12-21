@@ -58,9 +58,7 @@ final class StreamSession
     private final Clock clock;
     private final LongSupplier ticker;
     private final Function<String, URI> endpoint;
-    private final boolean expandedCatalog;
     private final Consumer<String> diagnostics;
-    private final URI automaticFixtureUrl;
     private final Map<String, Partition> partitions = new HashMap<>();
     private final Set<String> stopped = new HashSet<>();
     private final Map<String, String> revocations = new HashMap<>();
@@ -107,23 +105,22 @@ final class StreamSession
     private boolean storeOpen;
     private boolean storageFailed;
     private boolean deliveryDirty;
-    private boolean deferredFixtureApproval;
     private String storageStatus = "";
     private String status = "";
 
     StreamSession(LocalState store, OkHttpClient http, Clock clock, LongSupplier ticker)
     {
-        this(store, http, clock, ticker, Wire::endpoint, false);
+        this(store, http, clock, ticker, Wire::endpoint);
     }
 
     StreamSession(LocalState store, OkHttpClient http, Clock clock, LongSupplier ticker,
-        Function<String, URI> endpoint, boolean expandedCatalog)
+        Function<String, URI> endpoint)
     {
-        this(store, http, clock, ticker, endpoint, expandedCatalog, null, message -> {});
+        this(store, http, clock, ticker, endpoint, message -> {});
     }
 
     StreamSession(LocalState store, OkHttpClient http, Clock clock, LongSupplier ticker,
-        Function<String, URI> endpoint, boolean expandedCatalog, URI automaticFixtureUrl, Consumer<String> diagnostics)
+        Function<String, URI> endpoint, Consumer<String> diagnostics)
     {
         this.store = store;
         this.journal = new DeliveryJournal(store.directory());
@@ -131,14 +128,12 @@ final class StreamSession
         this.clock = clock;
         this.ticker = ticker;
         this.endpoint = endpoint;
-        this.expandedCatalog = expandedCatalog;
-        this.automaticFixtureUrl = automaticFixtureUrl;
         this.diagnostics = diagnostics;
     }
 
     static StreamSession production(LocalState store, OkHttpClient runeLiteHttp)
     {
-        return scheduled(store, httpClient(runeLiteHttp.newBuilder()).build(), Wire::endpoint, false, null, message -> {});
+        return scheduled(store, httpClient(runeLiteHttp.newBuilder()).build(), Wire::endpoint, message -> {});
     }
 
     static OkHttpClient.Builder httpClient(OkHttpClient.Builder builder)
@@ -148,11 +143,10 @@ final class StreamSession
     }
 
     static StreamSession scheduled(LocalState store, OkHttpClient http, Function<String, URI> endpoint,
-        boolean expandedCatalog, URI automaticFixtureUrl, Consumer<String> diagnostics)
+        Consumer<String> diagnostics)
     {
         StreamSession session = new StreamSession(store, http, Clock.systemUTC(), System::nanoTime, endpoint,
-            expandedCatalog, automaticFixtureUrl, diagnostics);
-        session.deferredFixtureApproval = true;
+            diagnostics);
         var worker = Executors.newSingleThreadScheduledExecutor(task ->
         {
             Thread thread = new Thread(task, "streamrs-delivery");
@@ -212,7 +206,7 @@ final class StreamSession
                 byte[] bytes = store.cachedConfig();
                 if (bytes.length > 0)
                 {
-                    active = parseConfig(bytes, configUrl, configUrl);
+                    active = EventConfig.parse(bytes, endpoint);
                     knownNonces.put(active.nonce, active.fingerprint);
                 }
             }
@@ -321,7 +315,7 @@ final class StreamSession
                 try (Response closeable = response)
                 {
                     byte[] bytes = readJson(closeable, EventConfig.MAX_CONFIG_BYTES);
-                    finishFetch(call, parseConfig(bytes, call.request().url().uri(), closeable.request().url().uri()), bytes, null);
+                    finishFetch(call, EventConfig.parse(bytes, endpoint), bytes, null);
                 }
                 catch (IOException | IllegalArgumentException e)
                 {
@@ -329,16 +323,6 @@ final class StreamSession
                 }
             }
         });
-    }
-
-    private EventConfig parseConfig(byte[] bytes, URI selected, URI source) throws IOException
-    {
-        return EventConfig.parse(bytes, endpoint, allowsExpandedCatalog(selected, source));
-    }
-
-    private boolean allowsExpandedCatalog(URI selected, URI peer)
-    {
-        return expandedCatalog && selected != null && Wire.isLoopback(selected) && Wire.isLoopback(peer);
     }
 
     private synchronized void finishFetch(Call call, EventConfig config, byte[] bytes, String failure)
@@ -418,18 +402,10 @@ final class StreamSession
         pendingReceiptAccount = null;
         resumePausedPartition();
         diagnostics.accept("config loaded (" + config.nonce + ").");
-        approveFixtureIfNeeded();
         if (approval(config) == null)
         {
-            if (account == null && isLocalFixture(config))
-            {
-                diagnostics.accept("waiting for OSRS login to enable localhost sharing.");
-            }
-            else
-            {
-                diagnostics.accept(account == null ? "sharing is off. Log into OSRS and select Review sharing."
-                    : "sharing is off. Select Review sharing to approve categories.");
-            }
+            diagnostics.accept(account == null ? "sharing is off. Log into OSRS and select Review sharing."
+                : "sharing is off. Select Review sharing to approve categories.");
         }
         return ConfigOutcome.ACTIVE;
     }
@@ -484,34 +460,11 @@ final class StreamSession
             account = key;
             sessionId = key == null ? null : UUID.randomUUID();
             sequence = 0;
-            if (!deferredFixtureApproval)
-            {
-                approveFixtureIfNeeded();
-            }
             if (key != null && active != null && approval(active) == null)
             {
                 diagnostics.accept("sharing is off for this account. Select Review sharing to approve categories.");
             }
         }
-    }
-
-    private boolean isLocalFixture(EventConfig config)
-    {
-        return automaticFixtureUrl != null && automaticFixtureUrl.equals(configUrl)
-            && Wire.isLoopback(configUrl) && Wire.isLoopback(config.uploadUrl);
-    }
-
-    private void approveFixtureIfNeeded()
-    {
-        if (!running || account == null || active == null || !active.containerEvidence.isEmpty()
-            || pending != null || EventConfig.isSocket(active.uploadUrl) || !isLocalFixture(active)
-            || store.approval(key(active)) != null)
-        {
-            return;
-        }
-        Map<String, Boolean> permissions = new HashMap<>();
-        active.categories.forEach(category -> permissions.put(category, !category.equals(ObservationType.SCREENSHOTS)));
-        approve(view(), clock.instant().plus(7, ChronoUnit.DAYS), permissions);
     }
 
     synchronized View view()
@@ -744,14 +697,7 @@ final class StreamSession
         return approval != null && approval.selection.equals(store.selection()) && approval.validAt(clock.instant())
             && approval.permissions.keySet().containsAll(config.categories)
             && approval.containerScope.containsAll(config.containerEvidence)
-            && supportsStoredApproval(approval, config.uploadUrl, config.catalogVersion)
             ? approval : null;
-    }
-
-    private boolean supportsStoredApproval(Approval approval, URI receiver, int catalogVersion)
-    {
-        return catalogVersion == 2 || approval.permissions.size() == 1 && approval.permissions.containsKey(ObservationType.GAME_MESSAGE.category)
-            || allowsExpandedCatalog(configUrl, receiver);
     }
 
     private Partition partition(EventConfig config)
@@ -1221,7 +1167,7 @@ final class StreamSession
             "Stored delivery binding does not match its consent");
         if (!selected.equals(urlText(configUrl))
             || active != null && (!active.eventId.equals(event) || !urlText(active.uploadUrl).equals(receiver))
-            || !supportsStoredApproval(approval, EventConfig.receiver(receiver, endpoint), catalogVersion))
+            )
         {
             return;
         }
@@ -1509,11 +1455,6 @@ final class StreamSession
         {
             return;
         }
-        if (deferredFixtureApproval && approval == null)
-        {
-            approveFixtureIfNeeded();
-            approval = approval(active);
-        }
         if (approval == null || upload != null)
         {
             return;
@@ -1638,10 +1579,10 @@ final class StreamSession
         Request request = new Request.Builder().url(active.uploadUrl.toASCIIString())
             .header("Accept", "application/json").post(batch.bodyForAttempt()).build();
         upload = http.newCall(request);
-        dispatch(upload, partition, batch, activationGeneration, configUrl);
+        dispatch(upload, partition, batch, activationGeneration);
     }
 
-    private void dispatch(Call request, Partition partition, Batch batch, long generation, URI configSource)
+    private void dispatch(Call request, Partition partition, Batch batch, long generation)
     {
         request.enqueue(new Callback()
         {
@@ -1666,7 +1607,7 @@ final class StreamSession
                     }
                     ReceiptResponse receipts = DeliveryProtocol.receipts(batch,
                         readJson(closeable, DeliveryProtocol.MAX_RESPONSE_BYTES));
-                    EventConfig replacement = replacement(receipts.replacement, configSource, closeable.request().url().uri());
+                    EventConfig replacement = replacement(receipts.replacement);
                     finishUpload(call, partition, batch, receipts, replacement, generation, 0, false);
                 }
                 catch (IOException | IllegalArgumentException e)
@@ -1902,7 +1843,7 @@ final class StreamSession
                 ConfigOutcome outcome = ConfigOutcome.STALE;
                 if (active.nonce.equals(Wire.token(body.get("baseConfigNonce"))))
                 {
-                    EventConfig config = replacement(offer, configUrl, active.uploadUrl);
+                    EventConfig config = replacement(offer);
                     if (config == null)
                     {
                         configFailures++;
@@ -1926,7 +1867,7 @@ final class StreamSession
             Wire.require(awaiting != null, "Unexpected receipts");
             Batch batch = awaiting;
             ReceiptResponse response = DeliveryProtocol.receipts(batch, body, invalid);
-            EventConfig config = replacement(response.replacement, configUrl, active.uploadUrl);
+            EventConfig config = replacement(response.replacement);
             awaiting = null;
             complete(partition, batch, response, config, sentGeneration, 0, false);
         }
@@ -1936,13 +1877,13 @@ final class StreamSession
         }
     }
 
-    private EventConfig replacement(DeliveryProtocol.Replacement offer, URI selected, URI peer)
+    private EventConfig replacement(DeliveryProtocol.Replacement offer)
     {
         if (offer != null && offer.bytes != null)
         {
             try
             {
-                return parseConfig(offer.bytes, selected, peer);
+                return EventConfig.parse(offer.bytes, endpoint);
             }
             catch (IOException | IllegalArgumentException ignored)
             {

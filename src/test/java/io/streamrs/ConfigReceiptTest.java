@@ -194,7 +194,7 @@ public class ConfigReceiptTest
     private void start(long account) throws IOException
     {
         session = new StreamSession(new LocalState(directory), http, Clock.fixed(NOW, ZoneOffset.UTC), elapsed::get,
-            Wire::endpoint, true);
+            Wire::endpoint);
         session.start();
         session.setAccount(account, "Player");
     }

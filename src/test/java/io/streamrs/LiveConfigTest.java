@@ -25,6 +25,6 @@ public class LiveConfigTest
                 EventConfig.parse(Wire.bytes(production.replace("wss://Example.org:443/live?team=1", target))));
         }
         assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(
-            Wire.bytes(local.replace("[\"game_messages\"]", "[\"game_messages\",\"screenshots\"]")), FixtureEndpoint::parse, true));
+            Wire.bytes(local.replace("[\"game_messages\"]", "[\"game_messages\",\"screenshots\"]")), FixtureEndpoint::parse));
     }
 }

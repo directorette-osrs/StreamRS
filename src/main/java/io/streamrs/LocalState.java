@@ -177,7 +177,7 @@ final class LocalState
         for (String entry : saved.split(","))
         {
             String[] parts = entry.split(":");
-            Wire.require(parts.length == 2 && ObservationType.categories(true).contains(parts[0])
+            Wire.require(parts.length == 2 && ObservationType.categories().contains(parts[0])
                 && (parts[1].equals("true") || parts[1].equals("false")), "Invalid stored permission");
             Wire.require(permissions.putIfAbsent(parts[0], Boolean.parseBoolean(parts[1])) == null,
                 "Repeated stored permission");
