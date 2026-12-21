@@ -1,39 +1,7 @@
 package io.streamrs;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
-import com.sun.net.httpserver.HttpServer;
-import io.streamrs.DeliveryProtocol.Record;
-import io.streamrs.RecordingReceiver.Post;
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
-import java.util.Arrays;
-import java.util.Base64;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.function.BooleanSupplier;
-import java.util.stream.Collectors;
-import java.util.zip.CRC32;
-import okhttp3.OkHttpClient;
-import okio.Buffer;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
-
-import static org.junit.Assert.*;
+JsonArrayJsonObjectHttpServerRecordPostDurationIOExceptionInetSocketAddressByteBufferStandardCharsetsPathInstantArraysBase64ListMapSetBlockingQueueLinkedBlockingQueueTimeUnitCollectorsCRC32OkHttpClientBufferAfterBeforeRuleTestTemporaryFolder
+TestClockawaitimport static org.junit.Assert.*;
 
 public class DeliveryLimitsTest
 {
@@ -47,7 +15,7 @@ public class DeliveryLimitsTest
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
 
-    private final TestClock time = new TestClock();
+    private final TestClock time = new TestClock(Instant.parse("2026-12-12T20:00:00Z"));
     private final BlockingQueue<Post> posts = new LinkedBlockingQueue<>();
     private final BlockingQueue<Long> sizes = new LinkedBlockingQueue<>();
     private Path stateDirectory;
@@ -87,12 +55,12 @@ public class DeliveryLimitsTest
         loadConfig("first", false);
         approve();
         seedBacklog();
-        long start = time.nanos;
+        long start = time.nanos();
 
         receiver.loseNextAcknowledgment = true;
         Post lost = send();
         assertEquals(64, lost.envelope.getAsJsonArray("messages").size());
-        time.advanceMillis(FIRST_BACKOFF_MILLIS);
+        time.advance(Duration.ofMillis(FIRST_BACKOFF_MILLIS));
         assertEquals(lost.digest, send().digest);
         // Drain the first 14 full batches without moving the clock. Slowly acknowledge the rest of the
         // pre-aged queue so each retry has remaining records and each response resets backoff.
@@ -108,15 +76,15 @@ public class DeliveryLimitsTest
                 receiver.responseBody = body -> acknowledgeOnlyFirst(body, config("replacement", false));
             }
             send();
-            time.advanceMillis(FIRST_BACKOFF_MILLIS);
+            time.advance(Duration.ofMillis(FIRST_BACKOFF_MILLIS));
         }
-        assertTrue(time.nanos < start + TimeUnit.MINUTES.toNanos(1));
+        assertTrue(time.nanos() < start + TimeUnit.MINUTES.toNanos(1));
         assertEquals("replacement", session.view().active.nonce);
         assertBlocked(60);
 
-        time.nanos = start + TimeUnit.MINUTES.toNanos(1) - 1;
+        time.setNanos(start + TimeUnit.MINUTES.toNanos(1) - 1);
         assertBlocked(60);
-        time.nanos++;
+        time.setNanos(time.nanos() + 1);
         assertEquals("replacement", send().envelope.get("configNonce").getAsString());
         assertEquals(61, session.view().submissionAttempts);
     }
@@ -126,20 +94,20 @@ public class DeliveryLimitsTest
     {
         loadConfig("first", true);
         approve();
-        time.advanceSeconds(6);
+        time.advance(Duration.ofSeconds(6));
         send();
         long permissionBytes = sentBytes;
         byte[] frame = paddedPng(4 * 1024 * 1024 - 16 * 1024);
 
         capture(frame);
-        time.advanceSeconds(6);
-        long firstImageAt = time.nanos;
+        time.advance(Duration.ofSeconds(6));
+        long firstImageAt = time.nanos();
         receiver.loseNextAcknowledgment = true;
         Post lost = send();
         long firstImageBytes = sentBytes - permissionBytes;
         assertTrue(firstImageBytes > frame.length);
         assertEquals(1, lost.screenshots.size());
-        time.advanceMillis(FIRST_BACKOFF_MILLIS);
+        time.advance(Duration.ofMillis(FIRST_BACKOFF_MILLIS));
         assertEquals(lost.digest, send().digest);
         assertEquals(permissionBytes + 2 * firstImageBytes, sentBytes);
 
@@ -147,20 +115,20 @@ public class DeliveryLimitsTest
         {
             time.setSeconds(seconds);
             capture(frame);
-            time.advanceSeconds(6);
+            time.advance(Duration.ofSeconds(6));
             assertEquals(1, send().screenshots.size());
         }
         assertTrue(sentBytes < HOURLY_BYTES);
         assertTrue(sentBytes + frame.length > HOURLY_BYTES);
         time.setSeconds(205);
         capture(frame);
-        time.advanceSeconds(6);
+        time.advance(Duration.ofSeconds(6));
         assertBlocked(5);
 
         loadConfig("replacement", true);
-        time.nanos = firstImageAt + TimeUnit.HOURS.toNanos(1) - 1;
+        time.setNanos(firstImageAt + TimeUnit.HOURS.toNanos(1) - 1);
         assertBlocked(5);
-        time.nanos++;
+        time.setNanos(time.nanos() + 1);
         Post deferred = send();
         assertEquals("replacement", deferred.envelope.get("configNonce").getAsString());
         assertEquals(1, deferred.screenshots.size());
@@ -212,7 +180,7 @@ public class DeliveryLimitsTest
             session.setEventUrl(origin + "/config");
             await(() -> session.view().active != null);
             approve();
-            time.advanceSeconds(6);
+            time.advance(Duration.ofSeconds(6));
             session.pump();
             byte[] first = requests.poll(5, TimeUnit.SECONDS);
             assertNotNull(first);
@@ -221,7 +189,7 @@ public class DeliveryLimitsTest
             assertEquals(first.length, session.view().submittedBytes);
             assertNull("A transport-level retry would bypass the shared uploader", requests.poll());
 
-            time.advanceMillis(FIRST_BACKOFF_MILLIS);
+            time.advance(Duration.ofMillis(FIRST_BACKOFF_MILLIS));
             session.pump();
             byte[] retry = requests.poll(5, TimeUnit.SECONDS);
             assertArrayEquals(first, retry);
@@ -238,7 +206,7 @@ public class DeliveryLimitsTest
 
     private void openSession() throws IOException
     {
-        session = new StreamSession(new LocalState(stateDirectory), http, time, () -> time.nanos,
+        session = new StreamSession(new LocalState(stateDirectory), http, time, time::nanos,
             FixtureEndpoint::parse);
         session.start();
         session.setAccount(ACCOUNT, "Player");
@@ -384,54 +352,5 @@ public class DeliveryLimitsTest
         int iend = png.length - 12;
         return ByteBuffer.allocate(bytes).put(png, 0, iend).putInt(text.length).put(type).put(text)
             .putInt((int) crc.getValue()).put(png, iend, 12).array();
-    }
-
-    private static void await(BooleanSupplier condition) throws InterruptedException
-    {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!condition.getAsBoolean() && System.nanoTime() - deadline < 0)
-        {
-            Thread.sleep(5);
-        }
-        assertTrue("Timed out waiting for the fixture", condition.getAsBoolean());
-    }
-
-    private static final class TestClock extends Clock
-    {
-        private static final Instant START = Instant.parse("2026-12-12T20:00:00Z");
-        private volatile long nanos;
-
-        private void setSeconds(long seconds)
-        {
-            nanos = TimeUnit.SECONDS.toNanos(seconds);
-        }
-
-        private void advanceSeconds(long seconds)
-        {
-            nanos += TimeUnit.SECONDS.toNanos(seconds);
-        }
-
-        private void advanceMillis(long millis)
-        {
-            nanos += TimeUnit.MILLISECONDS.toNanos(millis);
-        }
-
-        @Override
-        public Instant instant()
-        {
-            return START.plusNanos(nanos);
-        }
-
-        @Override
-        public ZoneId getZone()
-        {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone)
-        {
-            return Clock.fixed(instant(), zone);
-        }
     }
 }

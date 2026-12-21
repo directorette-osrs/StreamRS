@@ -1,30 +1,7 @@
 package io.streamrs;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import io.streamrs.RecordingReceiver.Post;
-import java.nio.file.Path;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BooleanSupplier;
-import java.util.stream.Collectors;
-import okhttp3.OkHttpClient;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
-
-import static org.junit.Assert.*;
+JsonArrayJsonElementJsonObjectPostDurationPathInstantListMapBlockingQueueLinkedBlockingQueueTimeUnitCollectorsOkHttpClientAfterBeforeRuleTestTemporaryFolder
+TestClockawaitimport static org.junit.Assert.*;
 
 public class ReportingAggregatesTest
 {
@@ -254,7 +231,7 @@ public class ReportingAggregatesTest
 
     private void open(long account) throws Exception
     {
-        session = new StreamSession(new LocalState(state), http, clock, clock.nanoseconds::get, FixtureEndpoint::parse);
+        session = new StreamSession(new LocalState(state), http, clock, clock::nanos, FixtureEndpoint::parse);
         session.start();
         session.setAccount(account, "Player " + account);
     }
@@ -309,7 +286,7 @@ public class ReportingAggregatesTest
         xp(FIRST, "WOODCUTTING", 68);
         clock.setSeconds(60);
         session.pump();
-        clock.advanceSeconds(6);
+        clock.advance(Duration.ofSeconds(6));
         recorder.loseNextAcknowledgment = true;
         Post original = takeAfterPump();
         assertEquals("aggregate_summary", original.envelope.getAsJsonArray("messages").get(0).getAsJsonObject()
@@ -329,13 +306,13 @@ public class ReportingAggregatesTest
     private void drain() throws InterruptedException
     {
         session.pump();
-        clock.advanceSeconds(6);
+        clock.advance(Duration.ofSeconds(6));
         await(() ->
         {
             StreamSession.View view = session.view();
             if (http.dispatcher().runningCallsCount() == 0 && view.queueDepth > 0 && view.oldestSeconds < 5)
             {
-                clock.advanceSeconds(6);
+                clock.advance(Duration.ofSeconds(6));
             }
             session.pump();
             return session.view().queueDepth == 0 && http.dispatcher().runningCallsCount() == 0;
@@ -372,48 +349,5 @@ public class ReportingAggregatesTest
         JsonObject summary = summaries.get("stats");
         assertEquals(value, summary.get("value").getAsInt());
         assertEquals(nonce, summary.get("configNonce").getAsString());
-    }
-
-    private static void await(BooleanSupplier complete) throws InterruptedException
-    {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-        while (!complete.getAsBoolean() && System.nanoTime() - deadline < 0)
-        {
-            Thread.sleep(10);
-        }
-        assertTrue("Timed out waiting for delivery", complete.getAsBoolean());
-    }
-
-    private static final class TestClock extends Clock
-    {
-        private final AtomicLong nanoseconds = new AtomicLong();
-
-        private void setSeconds(long seconds)
-        {
-            nanoseconds.set(TimeUnit.SECONDS.toNanos(seconds));
-        }
-
-        private void advanceSeconds(long seconds)
-        {
-            nanoseconds.addAndGet(TimeUnit.SECONDS.toNanos(seconds));
-        }
-
-        @Override
-        public Instant instant()
-        {
-            return Instant.EPOCH.plusNanos(nanoseconds.get());
-        }
-
-        @Override
-        public ZoneId getZone()
-        {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone)
-        {
-            return Clock.fixed(instant(), zone);
-        }
     }
 }

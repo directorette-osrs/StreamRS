@@ -1,41 +1,7 @@
 package io.streamrs;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import com.sun.net.httpserver.HttpServer;
-import io.streamrs.RecordingReceiver.Post;
-import io.streamrs.StreamRsConfig.ScreenshotChatVisibility;
-import java.awt.image.BufferedImage;
-import java.net.InetSocketAddress;
-import java.nio.file.Path;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BooleanSupplier;
-import java.util.stream.Collectors;
-import java.util.stream.StreamSupport;
-import okhttp3.OkHttpClient;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
-
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertThrows;
-import static org.junit.Assert.assertTrue;
-
+JsonArrayJsonObjectJsonParserHttpServerPostScreenshotChatVisibilityDurationBufferedImageInetSocketAddressPathListMapBlockingQueueLinkedBlockingQueueTimeUnitAtomicIntegerOkHttpClientRuleTestTemporaryFolder
+TestClockawaitmessagesassertEqualsassertFalseassertNotNullassertNullassertThrowsassertTrue
 public class RcWebhookTest
 {
     private static final String CONFIG = "http://127.0.0.1:8765/config";
@@ -72,7 +38,7 @@ public class RcWebhookTest
         recorder.config = initial.toString();
         OkHttpClient http = StreamSession.httpClient(new OkHttpClient.Builder()).addInterceptor(recorder).build();
         TestClock time = new TestClock();
-        StreamSession session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get,
+        StreamSession session = new StreamSession(new LocalState(directory), http, time, time::nanos,
             FixtureEndpoint::parse);
         try
         {
@@ -95,7 +61,7 @@ public class RcWebhookTest
             assertTrue(posts.isEmpty());
             session.approve(session.view(), time.instant().plusSeconds(3600), Map.of("game_messages", true, "screenshots", true));
             flush(session, time);
-            assertEquals(List.of(), observations(take(posts, http)));
+            assertEquals(List.of(), messages(take(posts, http), "observation"));
 
             replyWith(recorder, oak);
             session.observe(42L, "SPAM", BARK, frame);
@@ -203,7 +169,7 @@ public class RcWebhookTest
         OkHttpClient http = StreamSession.httpClient(new OkHttpClient.Builder()).build();
         TestClock time = new TestClock();
         StreamSession session = new StreamSession(new LocalState(folder.newFolder().toPath()), http, time,
-            time.nanoseconds::get, FixtureEndpoint::parse);
+            time::nanos, FixtureEndpoint::parse);
         server.start();
         try
         {
@@ -288,7 +254,7 @@ public class RcWebhookTest
 
     private static void flush(StreamSession session, TestClock time)
     {
-        time.nanoseconds.addAndGet(TimeUnit.SECONDS.toNanos(6));
+        time.advance(Duration.ofSeconds(6));
         session.pump();
     }
 
@@ -301,50 +267,10 @@ public class RcWebhookTest
         return post;
     }
 
-    private static void await(BooleanSupplier ready) throws InterruptedException
-    {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-        while (!ready.getAsBoolean() && System.nanoTime() < deadline)
-        {
-            Thread.sleep(10);
-        }
-        assertTrue(ready.getAsBoolean());
-    }
-
-    private static List<JsonObject> observations(Post post)
-    {
-        return StreamSupport.stream(post.envelope.getAsJsonArray("messages").spliterator(), false)
-            .map(JsonElement::getAsJsonObject).filter(message -> "observation".equals(message.get("kind").getAsString()))
-            .collect(Collectors.toList());
-    }
-
     private static JsonObject output(Post post)
     {
-        List<JsonObject> observations = observations(post);
+        List<JsonObject> observations = messages(post, "observation");
         assertEquals(1, observations.size());
         return observations.get(0).getAsJsonObject("outputs").getAsJsonObject("report");
-    }
-
-    private static final class TestClock extends Clock
-    {
-        private final AtomicLong nanoseconds = new AtomicLong();
-
-        @Override
-        public ZoneId getZone()
-        {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone)
-        {
-            return Clock.fixed(instant(), zone);
-        }
-
-        @Override
-        public Instant instant()
-        {
-            return Instant.EPOCH.plusNanos(nanoseconds.get());
-        }
     }
 }

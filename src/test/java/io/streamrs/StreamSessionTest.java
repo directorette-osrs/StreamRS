@@ -1,82 +1,7 @@
 package io.streamrs;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import io.streamrs.RecordingReceiver.Post;
-import io.streamrs.StreamRsConfig.ScreenshotChatVisibility;
-import java.awt.Color;
-import java.awt.image.BufferedImage;
-import java.awt.image.DataBufferInt;
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Proxy;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.Base64;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.Random;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
-import java.util.function.IntSupplier;
-import javax.imageio.ImageIO;
-import okhttp3.OkHttpClient;
-import net.runelite.api.ChatMessageType;
-import net.runelite.api.Client;
-import net.runelite.api.GameState;
-import net.runelite.api.Hitsplat;
-import net.runelite.api.InventoryID;
-import net.runelite.api.Item;
-import net.runelite.api.ItemContainer;
-import net.runelite.api.NPC;
-import net.runelite.api.NPCComposition;
-import net.runelite.api.Player;
-import net.runelite.api.Skill;
-import net.runelite.api.WorldView;
-import net.runelite.api.coords.LocalPoint;
-import net.runelite.api.coords.WorldPoint;
-import net.runelite.api.events.ActorDeath;
-import net.runelite.api.events.ChatMessage;
-import net.runelite.api.events.GameStateChanged;
-import net.runelite.api.events.GameTick;
-import net.runelite.api.events.HitsplatApplied;
-import net.runelite.api.events.ItemContainerChanged;
-import net.runelite.api.events.StatChanged;
-import net.runelite.api.events.VarbitChanged;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetInfo;
-import net.runelite.client.eventbus.EventBus;
-import net.runelite.client.events.NpcLootReceived;
-import net.runelite.client.events.ServerNpcLoot;
-import net.runelite.client.game.ItemStack;
-import net.runelite.client.plugins.loottracker.LootReceived;
-import net.runelite.client.ui.DrawManager;
-import net.runelite.http.api.loottracker.LootRecordType;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
-
-import static org.junit.Assert.*;
+JsonArrayJsonElementJsonObjectPostScreenshotChatVisibilityColorBufferedImageDataBufferIntByteArrayInputStreamIOExceptionInvocationHandlerProxyFilesPathDurationArrayListCollectionsListMapRandomSetUUIDBlockingQueueCountDownLatchLinkedBlockingQueueTimeUnitAtomicIntegerAtomicLongAtomicReferenceBooleanSupplierConsumerIntSupplierImageIOOkHttpClientChatMessageTypeClientGameStateHitsplatInventoryIDItemItemContainerNPCNPCCompositionPlayerSkillWorldViewLocalPointWorldPointActorDeathChatMessageGameStateChangedGameTickHitsplatAppliedItemContainerChangedStatChangedVarbitChangedWidgetWidgetInfoEventBusNpcLootReceivedServerNpcLootItemStackLootReceivedDrawManagerLootRecordTypeAfterBeforeRuleTestTemporaryFolder
+TestClockawaitfixturemessagesimport static org.junit.Assert.*;
 
 public class StreamSessionTest
 {
@@ -104,7 +29,7 @@ public class StreamSessionTest
         directory = folder.newFolder().toPath();
         recorder = new RecordingReceiver(directory.resolve("recorded-screenshots"), posts::add, announcements::add);
         http = new OkHttpClient.Builder().addInterceptor(recorder).build();
-        session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get);
+        session = new StreamSession(new LocalState(directory), http, time, time::nanos);
         session.start();
         session.setAccount(42L, "First player");
     }
@@ -278,7 +203,7 @@ public class StreamSessionTest
         observe("SPAM", OAK);
         session.suspend();
 
-        session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get);
+        session = new StreamSession(new LocalState(directory), http, time, time::nanos);
         session.start();
         session.setAccount(42L, "First player");
         await(() -> session.view().active != null && session.view().status.isEmpty());
@@ -329,7 +254,7 @@ public class StreamSessionTest
     public void screenshotFixtureUsesPlayerVisibilityAndAttachesOnePngToEachMatch() throws Exception
     {
         startFixtureSession();
-        String fixture = screenshotConfig();
+        String fixture = fixture("screenshot.json");
         load(fixture, "http://127.0.0.1:8765/config", "screenshot-smoke-1");
         approve();
         Widget split = chatWidget(false);
@@ -389,11 +314,11 @@ public class StreamSessionTest
         Path client = directory.resolve("client-state");
         try (ConfigStub stub = new ConfigStub(config, 0, screenshots))
         {
-            Files.writeString(config, screenshotConfig().replace("http://127.0.0.1:8765/recorded-submissions",
+            Files.writeString(config, fixture("screenshot.json").replace("http://127.0.0.1:8765/recorded-submissions",
                 stub.url().resolve("/recorded-submissions").toString()));
             LocalState state = new LocalState(client);
             state.setEventUrl(stub.url().toString());
-            session = new StreamSession(state, http, time, time.nanoseconds::get, FixtureEndpoint::parse);
+            session = new StreamSession(state, http, time, time::nanos, FixtureEndpoint::parse);
             session.start();
             session.setAccount(42L, "First player");
             await(() -> session.view().active != null);
@@ -442,7 +367,7 @@ public class StreamSessionTest
     public void blockingScreenshotsAndTimingOutPreserveObservationsWithoutTheImage() throws Exception
     {
         startFixtureSession();
-        load(screenshotConfig(), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
+        load(fixture("screenshot.json"), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
         approve();
         AtomicReference<Consumer<byte[]>> frame = new AtomicReference<>();
         StreamSession.ScreenshotSource source = (visibility, allowed, done) -> frame.set(done);
@@ -472,7 +397,7 @@ public class StreamSessionTest
     public void screenshotRetryKeepsIdentityAndAVisibilityChangeRemovesQueuedEvidence() throws Exception
     {
         startFixtureSession();
-        load(screenshotConfig(), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
+        load(fixture("screenshot.json"), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
         approve();
         byte[] image = RuneLiteScreenshot.encode(evidenceFrame(false, false, 64, 64));
         StreamSession.ScreenshotSource source = (visibility, allowed, done) -> done.accept(image);
@@ -507,7 +432,7 @@ public class StreamSessionTest
     public void screenshotCaptureBudgetPreservesMatchesAndKeepsOneImageForOverlappingRules() throws Exception
     {
         startFixtureSession();
-        JsonObject config = Wire.object(Wire.bytes(screenshotConfig()));
+        JsonObject config = Wire.object(Wire.bytes(fixture("screenshot.json")));
         JsonArray rules = config.getAsJsonArray("rules");
         JsonObject overlap = rules.get(0).getAsJsonObject().deepCopy();
         overlap.addProperty("id", "second-screenshot");
@@ -541,10 +466,10 @@ public class StreamSessionTest
         String configUrl = "http://127.0.0.1:8765/config";
         session.suspend();
         LocalState state = new LocalState(directory);
-        session = new StreamSession(state, http, time, time.nanoseconds::get, FixtureEndpoint::parse);
+        session = new StreamSession(state, http, time, time::nanos, FixtureEndpoint::parse);
         session.start();
         session.setAccount(42L, "First player");
-        load(screenshotConfig(), configUrl, "screenshot-smoke-1");
+        load(fixture("screenshot.json"), configUrl, "screenshot-smoke-1");
         FixtureApproval.apply(session, state, java.net.URI.create(configUrl), time.instant());
         assertTrue(session.view().approval.allows("game_messages"));
         assertFalse(session.view().approval.allows("screenshots"));
@@ -610,7 +535,7 @@ public class StreamSessionTest
     public void layoutOrCanvasChangeDropsOnlyTheScreenshot() throws Exception
     {
         startFixtureSession();
-        load(screenshotConfig(), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
+        load(fixture("screenshot.json"), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
         approve();
         flush();
         take();
@@ -795,13 +720,13 @@ public class StreamSessionTest
     public void smokeFixtureFiltersEachRuneLiteSourceAndStreamsOnlyRequestedFields() throws Exception
     {
         startFixtureSession();
-        replayCatalog(smokeConfig(), FIXTURE_CONFIG);
+        replayCatalog(fixture("smoke.json"), FIXTURE_CONFIG);
     }
 
     @Test
     public void remoteV2ReplaysEverySource() throws Exception
     {
-        JsonObject config = Wire.object(Wire.bytes(smokeConfig()));
+        JsonObject config = Wire.object(Wire.bytes(fixture("smoke.json")));
         config.addProperty("catalogVersion", 2);
         config.addProperty("uploadUrl", UPLOAD);
         replayCatalog(config.toString(), CONFIG);
@@ -974,7 +899,7 @@ public class StreamSessionTest
     public void eventBusReportsYewMessagesRepeatedHitsAndInstanceRegionsAcrossWorldHop() throws Exception
     {
         startFixtureSession();
-        load(smokeConfig(), FIXTURE_CONFIG, SMOKE_NONCE);
+        load(fixture("smoke.json"), FIXTURE_CONFIG, SMOKE_NONCE);
         approve();
         flush();
         take();
@@ -1103,7 +1028,7 @@ public class StreamSessionTest
         approve();
         flush();
         take();
-        String smoke = smokeConfig();
+        String smoke = fixture("smoke.json");
         recorder.config = smoke;
         session.refresh();
         await(() -> session.view().pending);
@@ -1137,7 +1062,7 @@ public class StreamSessionTest
     @Test
     public void rejectsIllTypedFilters() throws Exception
     {
-        String smoke = smokeConfig();
+        String smoke = fixture("smoke.json");
         assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(smoke.replace("1521", "\"1521\"")),
             FixtureEndpoint::parse));
         assertThrows(IllegalArgumentException.class, () -> EventConfig.parse(Wire.bytes(smoke.replace("\"ne\"", "\"gt\"")),
@@ -1155,7 +1080,7 @@ public class StreamSessionTest
         {
             LocalState state = new LocalState(directory);
             state.setEventUrl(stub.url().toString());
-            session = new StreamSession(state, http, time, time.nanoseconds::get,
+            session = new StreamSession(state, http, time, time::nanos,
                 FixtureEndpoint::parse, diagnostics::add);
             session.start();
             assertEquals("plugin enabled.", diagnostics.poll(2, TimeUnit.SECONDS));
@@ -1206,7 +1131,7 @@ public class StreamSessionTest
             url = stub.url();
             LocalState state = new LocalState(directory);
             state.setEventUrl(url.toString());
-            session = new StreamSession(state, http, time, time.nanoseconds::get, FixtureEndpoint::parse);
+            session = new StreamSession(state, http, time, time::nanos, FixtureEndpoint::parse);
             session.start();
             session.setAccount(42L, "First player");
             await(() -> session.view().active != null);
@@ -1245,10 +1170,10 @@ public class StreamSessionTest
         session.suspend();
         java.net.URI fixture = java.net.URI.create(FIXTURE_CONFIG);
         LocalState state = new LocalState(directory);
-        session = new StreamSession(state, http, time, time.nanoseconds::get, FixtureEndpoint::parse);
+        session = new StreamSession(state, http, time, time::nanos, FixtureEndpoint::parse);
         session.start();
         session.setAccount(42L, "First player");
-        String smoke = smokeConfig();
+        String smoke = fixture("smoke.json");
         load(oakConfig("remote-receiver", UPLOAD), fixture.toString(), "remote-receiver");
         FixtureApproval.apply(session, state, fixture, time.instant());
         assertNull(session.view().approval);
@@ -1290,7 +1215,7 @@ public class StreamSessionTest
                     requests.add(chain.request().method());
                     return chain.proceed(chain.request());
                 }).build();
-            session = new StreamSession(state, client, time, time.nanoseconds::get, FixtureEndpoint::parse);
+            session = new StreamSession(state, client, time, time::nanos, FixtureEndpoint::parse);
             session.start();
             session.setAccount(42L, "First player");
             await(() -> session.view().active != null);
@@ -1605,10 +1530,10 @@ public class StreamSessionTest
     public void anHttpsReceiverGetsRichEvidenceOnlyAfterApproval() throws Exception
     {
         session.suspend();
-        session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get);
+        session = new StreamSession(new LocalState(directory), http, time, time::nanos);
         session.start();
         session.setAccount(42L, "First player");
-        String config = smokeConfig().replace(FIXTURE_UPLOAD, UPLOAD)
+        String config = fixture("smoke.json").replace(FIXTURE_UPLOAD, UPLOAD)
             .replace("\"offeredCategories\": [", "\"offeredCategories\": [\"screenshots\", ");
         config = config.replaceFirst("\"output\"", "\"evidence\": [\"screenshot\"], \"output\"");
         load(config, CONFIG, SMOKE_NONCE);
@@ -1625,7 +1550,7 @@ public class StreamSessionTest
     {
         startFixtureSession();
         load(oakConfig("game-only", UPLOAD), FIXTURE_CONFIG, "game-only");
-        String replacement = smokeConfig().replace(FIXTURE_UPLOAD, UPLOAD);
+        String replacement = fixture("smoke.json").replace(FIXTURE_UPLOAD, UPLOAD);
         recorder.responseBody = body -> optional(body, "replacementConfig", replacement);
         approve();
         flush();
@@ -1844,7 +1769,7 @@ public class StreamSessionTest
     public void betaRestartsWithExactMultipartAttemptAndReceiverProcessesIdOnce() throws Exception
     {
         startFixtureSession();
-        load(screenshotConfig(), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
+        load(fixture("screenshot.json"), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
         approve();
         byte[] png = RuneLiteScreenshot.encode(evidenceFrame(false, false, 64, 64));
         recorder.loseNextAcknowledgment = true;
@@ -1920,7 +1845,7 @@ public class StreamSessionTest
     public void betaReportsDamagedAttachmentsAndReplaysOtherEligibleRecords() throws Exception
     {
         startFixtureSession();
-        load(screenshotConfig(), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
+        load(fixture("screenshot.json"), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
         approve();
         flush();
         take();
@@ -1947,7 +1872,7 @@ public class StreamSessionTest
     public void betaRecoversCommittedStateAroundInterruptedWriteAndPurge() throws Exception
     {
         startFixtureSession();
-        load(screenshotConfig(), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
+        load(fixture("screenshot.json"), "http://127.0.0.1:8765/config", "screenshot-smoke-1");
         approve();
         flush();
         take();
@@ -1997,18 +1922,11 @@ public class StreamSessionTest
     private void restartFixture(long account) throws Exception
     {
         session.suspend();
-        session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get,
+        session = new StreamSession(new LocalState(directory), http, time, time::nanos,
             FixtureEndpoint::parse);
         session.start();
         session.setAccount(account, "Fixture player");
         await(() -> http.dispatcher().runningCallsCount() == 0);
-    }
-
-    private static List<JsonObject> messages(Post post, String kind)
-    {
-        return java.util.stream.StreamSupport.stream(post.envelope.getAsJsonArray("messages").spliterator(), false)
-            .map(JsonElement::getAsJsonObject).filter(message -> kind.equals(message.get("kind").getAsString()))
-            .collect(java.util.stream.Collectors.toList());
     }
 
     private static JsonObject evidence(JsonObject observation, String kind)
@@ -2031,20 +1949,10 @@ public class StreamSessionTest
     private void startFixtureSession() throws IOException
     {
         session.suspend();
-        session = new StreamSession(new LocalState(directory), http, time, time.nanoseconds::get,
+        session = new StreamSession(new LocalState(directory), http, time, time::nanos,
             FixtureEndpoint::parse);
         session.start();
         session.setAccount(42L, "First player");
-    }
-
-    private static String smokeConfig() throws IOException
-    {
-        return Files.readString(Path.of("fixtures", "smoke.json"));
-    }
-
-    private static String screenshotConfig() throws IOException
-    {
-        return Files.readString(Path.of("fixtures", "screenshot.json"));
     }
 
     private static <T> T mock(Class<T> type, InvocationHandler methods)
@@ -2144,16 +2052,6 @@ public class StreamSessionTest
         return post;
     }
 
-    private static void await(BooleanSupplier ready) throws InterruptedException
-    {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-        while (!ready.getAsBoolean() && System.nanoTime() < deadline)
-        {
-            Thread.sleep(10);
-        }
-        assertTrue("Timed out waiting for asynchronous transfer", ready.getAsBoolean());
-    }
-
     private static String kind(JsonArray array, int index)
     {
         return array.get(index).getAsJsonObject().get("kind").getAsString();
@@ -2184,34 +2082,6 @@ public class StreamSessionTest
     {
         return "{\"schemaVersion\":1,\"catalogVersion\":1,\"eventId\":\"demo\",\"uploadUrl\":\"" + receiver
             + "\",\"configNonce\":\"" + nonce + "\",\"offeredCategories\":[\"game_messages\"],\"rules\":[" + rule + "]}";
-    }
-
-    private static final class TestClock extends Clock
-    {
-        private final AtomicLong nanoseconds = new AtomicLong();
-
-        private void advance(Duration duration)
-        {
-            nanoseconds.addAndGet(duration.toNanos());
-        }
-
-        @Override
-        public ZoneId getZone()
-        {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone)
-        {
-            return this;
-        }
-
-        @Override
-        public Instant instant()
-        {
-            return Instant.EPOCH.plusNanos(nanoseconds.get());
-        }
     }
 
 }
