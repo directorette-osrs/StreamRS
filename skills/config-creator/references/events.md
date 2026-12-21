@@ -56,4 +56,4 @@ Both combat events use category `combat` and fields `npc_id`, `npc_index`, `worl
 - `npc_hit` also has `hitsplat_type`, `amount`, and boolean `is_mine`. The adapter admits only local hits. Require positive damage for damage goals.
 - `actor_death` records a death while either side targets the other. It does not prove a kill by this player. Use a verified game message for actual kill count when available, or explain the attribution limit.
 
-For approximate correlation, keep session, world, view, NPC ID, index and a bounded tick interval at the receiver. Indices are reused. Fixture rule names like `pair.*` only have special meaning to the fixture recorder.
+For approximate correlation, keep session, world, view, NPC ID, index and a bounded tick interval at the receiver. Indices are reused.

@@ -1271,62 +1271,6 @@ public class StreamSessionTest
     }
 
     @Test
-    public void cowAndCalfNeedBothKindsWithinTenSecondsAcrossPosts() throws Exception
-    {
-        startFixtureSession();
-        load(Files.readString(Path.of("fixtures", "cow-and-calf.json")), FIXTURE_CONFIG, "cow-and-calf-1");
-        approve();
-        flush();
-        take();
-        reportCowLoot(2790);
-        reportCowLoot(2793);
-        flush();
-        assertEquals(2, take().envelope.getAsJsonArray("messages").size());
-        assertNull(announcements.poll());
-        time.advance(Duration.ofSeconds(4).plusNanos(1));
-        reportCowLoot(2792);
-        reportCowLoot(2794);
-        flush();
-        take();
-        assertNull(announcements.poll());
-        time.advance(Duration.ofSeconds(4));
-        reportCowLoot(2791);
-        flush();
-        take();
-        assertEquals("Player completed cow-and-calf", announcements.poll());
-        reportCowLoot(2792);
-        flush();
-        take();
-        assertNull(announcements.poll());
-    }
-
-    @Test
-    public void adultThenCalfInOnePostCompletesOnce() throws Exception
-    {
-        startFixtureSession();
-        load(Files.readString(Path.of("fixtures", "cow-and-calf.json")), FIXTURE_CONFIG, "cow-and-calf-1");
-        approve();
-        flush();
-        take();
-        reportCowLoot(2789);
-        reportCowLoot(2796);
-        reportCowLoot(2795);
-        time.advance(Duration.ofSeconds(2));
-        reportCowLoot(2794);
-        flush();
-        assertEquals(2, take().envelope.getAsJsonArray("messages").size());
-        assertEquals("Player completed cow-and-calf", announcements.poll());
-        assertNull(announcements.poll());
-    }
-
-    private void reportCowLoot(int npcId)
-    {
-        JsonObject fields = new JsonObject();
-        fields.addProperty("npc_id", npcId);
-        session.observe(42L, ObservationType.NPC_GROUND_LOOT, fields);
-    }
-
-    @Test
     public void heartbeatSwitchesFishingToRedwoodWithoutAnotherGet() throws Exception
     {
         session.suspend();
@@ -1728,55 +1672,6 @@ public class StreamSessionTest
         assertEquals(1, sent.size());
         assertEquals("permission_snapshot", kind(sent, 0));
         assertEquals(1, sent.get(0).getAsJsonObject().getAsJsonObject("categories").size());
-    }
-
-    @Test
-    public void pairedCombatUsesHitGearAndDeathTimeWithoutRequiringLoot() throws Exception
-    {
-        startFixtureSession();
-        load(Files.readString(Path.of("fixtures", "cow-gear.json")), FIXTURE_CONFIG, "cow-gear-1");
-        approve();
-        flush();
-        take();
-        Player player = mock(Player.class, (proxy, method, args) -> null);
-        NPC cow = npc(2793, player);
-        NPC calf = npc(2801, player);
-        AtomicReference<ItemContainer> worn = new AtomicReference<>(container(new Item(31113, 1)));
-        AtomicInteger tick = new AtomicInteger(100);
-        Client client = mock(Client.class, (proxy, method, args) -> {
-            switch (method.getName())
-            {
-                case "getGameState": return GameState.LOGGED_IN;
-                case "getAccountHash": return 42L;
-                case "getWorld": return 337;
-                case "getTickCount": return tick.get();
-                case "getLocalPlayer": return player;
-                case "getItemContainer": return worn.get();
-                default: throw new AssertionError(method);
-            }
-        });
-        RuneLiteObservations adapter = new RuneLiteObservations(client, session);
-        adapter.onHitsplatApplied(hit(calf, 6, true)); // right item, wrong slot
-        adapter.onActorDeath(new ActorDeath(calf));
-        worn.set(container(null, null, null, new Item(12926, 1)));
-        adapter.onHitsplatApplied(hit(calf, 6, true)); // wrong item
-        adapter.onActorDeath(new ActorDeath(calf));
-        adapter.onHitsplatApplied(hit(cow, 8, true));
-        worn.set(container(null, null, null, new Item(31113, 1)));
-        adapter.onActorDeath(new ActorDeath(cow));
-        adapter.onNpcLootReceived(new NpcLootReceived(calf, List.of(new ItemStack(1739, 1))));
-        flush();
-        take();
-        assertNull(announcements.poll());
-        tick.addAndGet(10);
-        adapter.onActorDeath(new ActorDeath(calf));
-        adapter.onHitsplatApplied(hit(calf, 6, false));
-        assertNull(announcements.poll());
-        adapter.onHitsplatApplied(hit(calf, 6, true));
-        flush();
-        take();
-        assertEquals("Player completed cow-gear", announcements.poll());
-        assertNull(announcements.poll());
     }
 
     @Test

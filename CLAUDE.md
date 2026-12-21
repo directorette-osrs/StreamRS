@@ -2,7 +2,7 @@
 
 StreamRS is a read-only RuneLite plugin that filters gameplay events using a remotely served config.
 The server picks events, predicates and reporting; the player approves what is shared and where it goes.
-Java 11 and Gradle. Docs are in `README.md` and `design/`.
+Java 11 and Gradle. Docs are in `README.md` and `design/`; fixtures and manual walkthroughs are in `fixtures/README.md`.
 
 ## Commands
 
