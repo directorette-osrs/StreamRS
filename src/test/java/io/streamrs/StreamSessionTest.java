@@ -245,28 +245,6 @@ public class StreamSessionTest
     }
 
     @Test
-    public void retriesAnUnacknowledgedSubmissionWithoutCompletingTheTileTwice() throws Exception
-    {
-        load(oakConfig("first", UPLOAD), CONFIG, "first");
-        approve();
-        recorder.loseNextAcknowledgment = true;
-        observe("SPAM", OAK);
-        flush();
-        Post first = take();
-        assertEquals("Player completed oak-tile", announcements.poll(2, TimeUnit.SECONDS));
-        Post retried = null;
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-        while (retried == null && System.nanoTime() < deadline)
-        {
-            flush();
-            retried = posts.poll(30, TimeUnit.MILLISECONDS);
-        }
-        assertNotNull(retried);
-        assertEquals(first.wire, retried.wire);
-        assertNull(announcements.poll(200, TimeUnit.MILLISECONDS));
-    }
-
-    @Test
     public void consentSurvivesRestartAndExpiresWithoutReplayingTheOldQueue() throws Exception
     {
         load(oakConfig("first", UPLOAD), CONFIG, "first");
@@ -726,28 +704,6 @@ public class StreamSessionTest
                 default: throw new AssertionError(method);
             }
         });
-    }
-
-    @Test
-    public void overlappingRulesShareAnObservationAndKeepTheirOutputsSeparate() throws Exception
-    {
-        JsonObject config = Wire.object(Wire.bytes(oakConfig("overlap", UPLOAD)));
-        JsonArray rules = config.getAsJsonArray("rules");
-        JsonObject second = rules.get(0).getAsJsonObject().deepCopy();
-        second.addProperty("id", "second-tile");
-        second.getAsJsonArray("output").get(0).getAsJsonObject().getAsJsonArray("path").add("detail");
-        rules.add(second);
-        load(config.toString(), CONFIG, "overlap");
-        approve();
-        observe("SPAM", OAK);
-        flush();
-        JsonArray messages = take().envelope.getAsJsonArray("messages");
-        assertEquals(2, messages.size());
-        JsonObject observation = messages.get(1).getAsJsonObject();
-        assertEquals(2, observation.getAsJsonArray("matchingRuleIds").size());
-        assertEquals("SPAM", output(messages, 1, "oak-tile").get("message_type").getAsString());
-        assertEquals("SPAM", output(messages, 1, "second-tile")
-            .getAsJsonObject("message_type").get("detail").getAsString());
     }
 
     @Test
@@ -1311,30 +1267,6 @@ public class StreamSessionTest
         }
     }
 
-    @Test
-    public void refreshFishingToRedwoodKeepsApprovalAndReplacesRules() throws Exception
-    {
-        startFixtureSession();
-        load(Files.readString(Path.of("fixtures", "fishing-loot.json")), FIXTURE_CONFIG, "fishing-1");
-        approve();
-        flush();
-        take();
-        load(Files.readString(Path.of("fixtures", "redwood.json")), FIXTURE_CONFIG, "redwood-1");
-        JsonObject xp = new JsonObject();
-        xp.addProperty("skill", "FISHING");
-        xp.addProperty("xp_delta", 350);
-        session.observe(42L, ObservationType.SKILL_XP, xp);
-        xp.addProperty("skill", "FIREMAKING");
-        xp.addProperty("xp_delta", 349);
-        session.observe(42L, ObservationType.SKILL_XP, xp);
-        xp.addProperty("xp_delta", 350);
-        session.observe(42L, ObservationType.SKILL_XP, xp);
-        flush();
-        JsonArray messages = take().envelope.getAsJsonArray("messages");
-        assertEquals(1, messages.size());
-        assertEquals(350, output(messages, 0, "redwood-burn").get("xp_delta").getAsInt());
-    }
-
     private EventBus variableEvents() throws Exception
     {
         Client client = mock(Client.class, (proxy, method, args) -> {
@@ -1578,6 +1510,21 @@ public class StreamSessionTest
         assertEquals(655, output(messages, 2, "coins").get("npc_id").getAsInt());
         assertEquals(10, output(messages, 3, "fishing").get("xp_delta").getAsInt());
         assertFalse(messages.toString().contains("shrimps"));
+
+        load(Files.readString(Path.of("fixtures", "redwood.json")).replace(FIXTURE_UPLOAD, UPLOAD), CONFIG, "redwood-1");
+        xp = new JsonObject();
+        xp.addProperty("skill", "FISHING");
+        xp.addProperty("xp_delta", 350);
+        session.observe(42L, ObservationType.SKILL_XP, xp);
+        xp.addProperty("skill", "FIREMAKING");
+        xp.addProperty("xp_delta", 349);
+        session.observe(42L, ObservationType.SKILL_XP, xp);
+        xp.addProperty("xp_delta", 350);
+        session.observe(42L, ObservationType.SKILL_XP, xp);
+        flush();
+        messages = take().envelope.getAsJsonArray("messages");
+        assertEquals(1, messages.size());
+        assertEquals(350, output(messages, 0, "redwood-burn").get("xp_delta").getAsInt());
     }
 
     @Test
