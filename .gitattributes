@@ -1,0 +1,3 @@
+# Fixtures and golden files are compared byte for byte, so they must not get CRLF on Windows.
+fixtures/*.json text eol=lf
+src/test/resources/golden/*.txt text eol=lf

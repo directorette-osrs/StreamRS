@@ -1,28 +1,34 @@
  
   
- (active)\n
- (available)\n
+ (available)
  (oldest 
+ (requested)
  evidence omitted: the container could not be copied.
  may send 
  sharing 
 , 
 .\n
 4 MiB per submission, and 16 MiB per rolling hour.\n
+: off in plugin settings\n
+: on in plugin settings\n
 A damaged or oversized queued gameplay message was discarded.
 Account or event changed. Review the current offer.
+Activity loot
 Activity loot shares reward sources and item stacks. When requested and allowed, 
 Aggregate callbacks cannot request evidence
-Allow 
 Allow until shown time
 An interrupted revocation was enforced. Review sharing to resume.
 An invalid local delivery binding was discarded.
 Approval ends 
 Array is outside bounds
-Block 
+Backpack changes
 Captures require a regex
 Case-insensitive equality requires text
+Categories of data an event you load may use. A server cannot change these.
 Chambers of Xeric
+Changes of map region. Lets an event you load use this category. Nothing is shared until you load an event and approve sharing.
+Changes to worn items. Lets an event you load use this category. Nothing is shared until you load an event and approve sharing.
+Changes to your backpack. Lets an event you load use this category. Nothing is shared until you load an event and approve sharing.
 Chat in screenshots
 Choose output or one reporting callback
 Choose which chat appears in screenshot evidence. Hide Split PMs hides private messages 
@@ -37,6 +43,7 @@ Could not reclaim unused local attachment files.
 Could not save the event URL.
 Could not save the local delivery queue. Sharing is paused.
 Damaged stored screenshot
+Data sharing
 Days of approval
 Doom of Mokhaiotl
 Duplicate JSON key
@@ -45,6 +52,7 @@ Each game-message rule needs a positive text filter
 Each image can use up to 4 MiB minus 16 KiB for submission metadata.\n
 Ends 
 Enter a valid HTTPS URL
+Equipment changes
 Event config URL
 Event config loaded.
 Event config was invalid or unavailable.
@@ -59,11 +67,14 @@ Expected one JSON object
 Expected text
 Field is unavailable for this aggregate
 Fortis Colosseum
+Game messages
+Game screenshots attached to matching events. See Chat in screenshots below. Lets an event you load use this category. Nothing is shared until you load an event and approve sharing.
+Game state values (VarPlayers). Lets an event you load use this category. Nothing is shared until you load an event and approve sharing.
+Game state values (varbits). Lets an event you load use this category. Nothing is shared until you load an event and approve sharing.
 Gameplay receipts are out of order
 Guardians of the Rift
 Hide All
 Hide Split PMs
-Includes full slot, item ID, and quantity snapshots for eligible matches.
 Incorrect submission ID
 Integer is outside bounds
 Invalid JSON number
@@ -92,13 +103,16 @@ Invalid stored permission
 Invalid stored permission dependency
 Invalid stored screenshot
 Invalid supported regex
+Items from NPC drops. Lets an event you load use this category. Nothing is shared until you load an event and approve sharing.
 JSON is nested too deeply
 Limits are 180 observations and 60 submissions per rolling minute, 
 Load event
 Loading event config…
+Local NPC combat
 Local StreamRS state exceeds the size limit
 Lunar Chest
 MMM d, uuuu, h:mm a z
+Matched game and spam messages. Message text is never sent as a field. Lets an event you load use this category. Nothing is shared until you load an event and approve sharing.
 Missing receipt
 Missing regex capture for filter
 Missing required JSON field
@@ -117,6 +131,7 @@ Receiver rejected permission state. Review sharing to resume.
 Recovered queue is full
 Refresh config
 Regex requires a supported text field and a pattern
+Region changes
 Repeated saved message ID
 Repeated stored permission
 Response exceeds size limit
@@ -125,6 +140,7 @@ Review sharing
 Review sharing to authorize the pending config.
 Reward cart (Wintertodt)
 Reward pool (Tempoross)
+Reward sources and item stacks from activities. Lets an event you load use this category. Nothing is shared until you load an event and approve sharing.
 Rule category must be offered
 Rules can match any game or spam message. Match IDs, timing and numeric captures 
 RuneLite did not supply a frame
@@ -139,6 +155,8 @@ Sharing off
 Sharing paused. Review sharing to resume.
 Sharing stopped. Queued data cleared.
 Show All
+Skill XP
+Skill XP changes. Lets an event you load use this category. Nothing is shared until you load an event and approve sharing.
 Stop sharing
 Stored delivery binding does not match its consent
 Stored permission revision does not match its notice stream
@@ -176,16 +194,19 @@ Unsupported reporting callback
 Use an HTTPS URL without credentials or a fragment
 Use schema 2 for WebSocket delivery and schema 1 for HTTP
 VarPlayer changes
+Varbit changes
 View exact fields and limits
 Watermark requires a screenshot on the same rule
 WebSocket disconnected. Retrying.
 Webhook URL must match the config upload URL
 Webhook template is nested too deeply
 You get (?:some|an) (?:(?:oak|willow|teak|maple|mahogany|yew|magic|arctic pine|redwood|juniper|achey|hollow) )?logs?\\.
+Your own hits on NPCs and NPC deaths. Lets an event you load use this category. Nothing is shared until you load an event and approve sharing.
 \n
 \nAccount 
 \nAggregate summaries dropped 
 \nAttempted body bytes 
+\nChoose which categories are on in the StreamRS plugin settings. Categories that are off 
 \nConfig failures 
 \nGap reports acknowledged 
 \nIndividual observations include rule IDs, session IDs, 
@@ -195,12 +216,13 @@ You get (?:some|an) (?:(?:oak|willow|teak|maple|mahogany|yew|magic|arctic pine|r
 \nLoot Tracker off. Activity loot unavailable.
 \nObservations admitted 
 \nObservations dropped 
+\nOff in plugin settings, so not shared: 
 \nQueued messages 
 \nRetry in 
 \nRuneScape account 
 \nScreenshots omitted 
 \nSubmission attempts 
-\nThe server can change what rules report within allowed categories. A rule may report 
+\nThe server can change what rules report within the categories you turned on. A rule may report 
 \nWebSocket 
 \n\n
 \n\nEvent 
@@ -210,6 +232,7 @@ activity loot
 and timestamps. Summaries can report match counts, numeric totals or maxima, or up to 64 distinct 
 approval saved. All categories are blocked.
 arctic pine
+are never shared. Changing a setting later also changes what this server may use, and the server is told.\n
 backpack changes
 check-ins also report whether Loot Tracker is active.\n\n
 config loaded (

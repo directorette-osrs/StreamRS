@@ -34,7 +34,7 @@ Use JDK 11. The build targets RuneLite **1.13.10**. Use `-PruneliteVersion=<vers
 
 Extra arguments go to Gradle, so keep `-P` options quoted. On macOS and Linux, run the underlying `test`, `configStub`, `run` and `checkConfig` tasks with `./gradlew`. The build uses the RuneLite launcher cache in `~/.runelite/repository2` when it holds the client, runtime API, and injected client JARs for the selected version, and downloads them from the RuneLite repository otherwise. To use a cache elsewhere, add `-PruneliteCache=<absolute path to repository2>`.
 
-**Sharing is off by default.** Enter an HTTPS config URL and select **Load event**. Once logged in, select **Review sharing**, check the categories you want, and click **Allow until shown time**. The receiver gets a permission snapshot after approval. Use **Refresh config** to load new rules for the approved event.
+**Sharing is off by default.** Enter an HTTPS config URL and select **Load event**. Once logged in, turn on the categories you are willing to share in the StreamRS plugin settings under **Data sharing**, then select **Review sharing** and click **Allow until shown time**. A server can only use categories you turned on, even ones it has not asked for yet. Later config changes that stay within the same receiver need no new review. Categories you left off stay inactive, and the sidebar lists them. Turning a setting on or off changes what the server may use and tells it. The receiver gets a permission snapshot after approval. Use **Refresh config** to load new rules for the approved event.
 
 ## Run the loopback fixture on Windows
 

@@ -6,7 +6,9 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
@@ -98,7 +100,7 @@ public class StreamRsPlugin extends Plugin
         {
             session = sessions.create(httpClient);
         }
-        updateScreenshotVisibility();
+        updateSettings();
         session.setLootTrackerActive(pluginManager.getPlugins().stream()
             .anyMatch(plugin -> plugin instanceof LootTrackerPlugin && pluginManager.isPluginActive(plugin)));
         session.start();
@@ -158,10 +160,9 @@ public class StreamRsPlugin extends Plugin
     @Subscribe
     public void onConfigChanged(ConfigChanged event)
     {
-        if (session != null && StreamRsConfig.GROUP.equals(event.getGroup())
-            && StreamRsConfig.SCREENSHOT_CHAT_VISIBILITY.equals(event.getKey()))
+        if (session != null && StreamRsConfig.GROUP.equals(event.getGroup()))
         {
-            updateScreenshotVisibility();
+            updateSettings();
         }
     }
 
@@ -170,14 +171,35 @@ public class StreamRsPlugin extends Plugin
     {
         if (session != null)
         {
-            updateScreenshotVisibility();
+            updateSettings();
         }
     }
 
-    private void updateScreenshotVisibility()
+    private void updateSettings()
     {
+        Set<String> enabled = new HashSet<>();
+        addIf(enabled, config.shareGameMessages(), "game_messages");
+        addIf(enabled, config.shareLoot(), "loot");
+        addIf(enabled, config.shareActivityLoot(), "activity_loot");
+        addIf(enabled, config.shareCombat(), "combat");
+        addIf(enabled, config.shareXp(), "xp");
+        addIf(enabled, config.shareLocation(), "location");
+        addIf(enabled, config.shareVarbits(), "varbits");
+        addIf(enabled, config.shareVarplayers(), "varplayers");
+        addIf(enabled, config.shareEquipment(), "equipment");
+        addIf(enabled, config.shareInventory(), "inventory");
+        addIf(enabled, config.shareScreenshots(), ObservationType.SCREENSHOTS);
+        session.setEnabledCategories(enabled);
         session.setScreenshotChatVisibility(Objects.requireNonNullElse(config.screenshotChatVisibility(),
             StreamRsConfig.ScreenshotChatVisibility.HIDE_SPLIT_PMS));
+    }
+
+    private static void addIf(Set<String> categories, boolean on, String category)
+    {
+        if (on)
+        {
+            categories.add(category);
+        }
     }
 
     @Subscribe

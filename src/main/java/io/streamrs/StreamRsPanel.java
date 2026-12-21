@@ -6,12 +6,10 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -31,7 +29,6 @@ final class StreamRsPanel extends PluginPanel
     private final JTextField url = new JTextField(12);
     private final JTextArea status = plainText();
     private final JButton review = new JButton("Review sharing");
-    private final Map<String, JButton> categoryButtons = new LinkedHashMap<>();
     private final JButton stop = new JButton("Stop sharing");
     private final Timer timer;
 
@@ -55,21 +52,6 @@ final class StreamRsPanel extends PluginPanel
         addRow(status);
         review.addActionListener(event -> reviewSharing());
         addRow(review);
-        for (String category : ObservationType.categories())
-        {
-            JButton button = new JButton();
-            button.addActionListener(event ->
-            {
-                StreamSession.View view = session.view();
-                if (view.approval != null)
-                {
-                    session.setPermission(view, category, !view.approval.allows(category));
-                }
-                render();
-            });
-            categoryButtons.put(category, button);
-            add(button);
-        }
         stop.addActionListener(event ->
         {
             session.stopSharing(session.view());
@@ -107,6 +89,7 @@ final class StreamRsPanel extends PluginPanel
         String details = sharing + view.connection + (view.name == null ? "\nLog in to approve an event." : "\nAccount " + view.name)
             + (view.offered != null && view.offered.requests(ObservationType.ACTIVITY_LOOT)
                 ? session.isLootTrackerActive() ? "\nLoot Tracker active" : "\nLoot Tracker off. Activity loot unavailable." : "")
+            + (offCategories(view).isEmpty() ? "" : "\nOff in plugin settings, so not shared: " + offCategories(view))
             + (configStatus.isEmpty() ? "" : "\n" + configStatus)
             + (view.configFailures == 0 ? "" : "\nConfig failures " + view.configFailures)
             + (view.admitted == 0 ? "" : "\nObservations admitted " + view.admitted)
@@ -126,21 +109,24 @@ final class StreamRsPanel extends PluginPanel
         }
         review.setEnabled(view.offered != null && view.account != null);
         review.setText(view.approval != null && !view.pending && !view.reapprove ? "Review or extend sharing" : "Review sharing");
-        for (var entry : categoryButtons.entrySet())
+        stop.setEnabled(view.approval != null);
+    }
+
+    private static String offCategories(StreamSession.View view)
+    {
+        if (view.approval == null)
         {
-            String category = entry.getKey();
-            JButton button = entry.getValue();
-            boolean visible = view.approval != null && view.approval.permissions.containsKey(category);
-            button.setVisible(visible);
-            button.setEnabled(visible && !view.reapprove);
-            if (visible)
+            return "";
+        }
+        StringBuilder off = new StringBuilder();
+        for (String category : view.approval.permissions.keySet())
+        {
+            if (!view.approval.allows(category))
             {
-                button.setText((view.approval.allows(category) ? "Block " : "Allow ") + categoryLabel(category));
-                button.setToolTipText(view.approval.containerScope.contains(category)
-                    ? "Includes full slot, item ID, and quantity snapshots for eligible matches." : null);
+                off.append(off.length() == 0 ? "" : ", ").append(categoryLabel(category));
             }
         }
-        stop.setEnabled(view.approval != null);
+        return off.toString();
     }
 
     private void reviewSharing()
@@ -170,9 +156,12 @@ final class StreamRsPanel extends PluginPanel
         for (String category : view.offered.categories)
         {
             description.append(categoryLabel(category))
-                .append(view.offered.requestsCategory(category) ? " (active)\n" : " (available)\n");
+                .append(view.offered.requestsCategory(category) ? " (requested)" : " (available)")
+                .append(session.categoryEnabled(category) ? ": on in plugin settings\n" : ": off in plugin settings\n");
         }
-        description.append("\nThe server can change what rules report within allowed categories. A rule may report "
+        description.append("\nChoose which categories are on in the StreamRS plugin settings. Categories that are off "
+            + "are never shared. Changing a setting later also changes what this server may use, and the server is told.\n"
+            + "\nThe server can change what rules report within the categories you turned on. A rule may report "
             + "individual matches or summarize matches over time. The server receives your initial permissions, "
             + "permission changes, and outcomes of replacement configs it sends. Periodic check-ins send the plugin "
             + "version and active config ID.\n\nQueued messages and attachments are stored on this device and may be "
@@ -190,15 +179,6 @@ final class StreamRsPanel extends PluginPanel
         offer.setText(description.toString());
         offer.setCaretPosition(0);
         form.add(new JScrollPane(offer));
-        Map<String, JCheckBox> choices = new LinkedHashMap<>();
-        for (String category : view.offered.categories)
-        {
-            boolean previouslyOffered = view.approval != null && view.active.catalogVersion == view.offered.catalogVersion && view.approval.permissions.containsKey(category);
-            boolean allow = previouslyOffered ? view.approval.allows(category) : view.offered.catalogVersion == 1 && category.equals("game_messages");
-            JCheckBox choice = new JCheckBox("Allow " + categoryLabel(category), allow);
-            choices.put(category, choice);
-            form.add(choice);
-        }
         JSpinner days = new JSpinner(new SpinnerNumberModel(7, 1, 30, 1));
         JPanel duration = new JPanel();
         duration.add(new JLabel("Days of approval"));
@@ -223,9 +203,7 @@ final class StreamRsPanel extends PluginPanel
             days.removeChangeListener(update);
             if (choice == 0)
             {
-                Map<String, Boolean> permissions = new LinkedHashMap<>();
-                choices.forEach((category, checkbox) -> permissions.put(category, checkbox.isSelected()));
-                session.approve(view, chosen[0], permissions);
+                session.approve(view, chosen[0]);
                 break;
             }
             if (choice != 1)

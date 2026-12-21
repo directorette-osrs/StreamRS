@@ -49,7 +49,7 @@ For a response update, pass `-PfixtureResponse=build/rc-response.json` to the se
 
 ## Beta loopback verification
 
-Use [the Beta fixture](beta.json) with the Windows launcher above. Enable StreamRS, sign into OSRS, then use **Review sharing** to approve combat, equipment, backpack, and screenshots. The consent dialog discloses full container snapshots when a config requests them. An approval for the Alpha change observations needs additional local review before StreamRS can send full snapshots.
+Use [the Beta fixture](beta.json) with the Windows launcher above. Enable StreamRS, sign into OSRS, turn on combat, equipment, backpack, and screenshots under **Data sharing** in the plugin settings, then use **Review sharing**. The consent dialog discloses full container snapshots when a config requests them. An approval for the Alpha change observations needs additional local review before StreamRS can send full snapshots.
 
 [Beta verification record](../design/06-beta-verification.md)
 
@@ -69,7 +69,7 @@ Run the replay tests with `.\tools\dev.ps1 test --tests io.streamrs.StreamSessio
 
 To exercise the filters with live gameplay, follow the two-terminal launch above and serve `fixtures/smoke.json`.
 
-Enable StreamRS and log into OSRS. PowerShell prints `StreamRS config loaded` when the config is active. The fixture automatically approves eligible categories when the prefilled config URL and its receiver are on localhost. Wait for the `permission_snapshot` POST, then try an action from the table. Each observation carries the matching rule IDs. Use the sidebar to block categories or stop sharing during the run. A config with a different URL or a remote receiver requires **Review sharing**.
+Enable StreamRS and log into OSRS. PowerShell prints `StreamRS config loaded` when the config is active. The fixture automatically approves eligible categories when the prefilled config URL and its receiver are on localhost. Wait for the `permission_snapshot` POST, then try an action from the table. Each observation carries the matching rule IDs. Use the plugin settings to turn categories off, or the sidebar to stop sharing, during the run. A config with a different URL or a remote receiver requires **Review sharing**.
 
 | Rule | Live action and expected output |
 | --- | --- |
@@ -86,7 +86,7 @@ Enable StreamRS and log into OSRS. PowerShell prints `StreamRS config loaded` wh
 | `npc-loot` | Kill an NPC that produces a ground drop recognized by RuneLite. The observation carries the NPC ID and the item stacks. |
 | `server-npc-loot` | Receive a script-reported NPC drop. Look for `server_npc_loot` with the NPC ID and item stacks. Some successful pickpockets use this event too. |
 
-Run both loot checks with Loot Tracker disabled. Check that repeated matching callbacks have distinct IDs. Block the loot category, remove one source rule, and try a predicate that excludes the tested NPC to verify each form of suppression. Record the RuneLite version, world or instance, NPC or activity, game and client settings, and the relevant recorder lines for each test. Use the [screenshot smoke test](#screenshot-smoke-test) for chat visibility and layout checks.
+Run both loot checks with Loot Tracker disabled. Check that repeated matching callbacks have distinct IDs. Turn off the loot category in the plugin settings, remove one source rule, and try a predicate that excludes the tested NPC to verify each form of suppression. Record the RuneLite version, world or instance, NPC or activity, game and client settings, and the relevant recorder lines for each test. Use the [screenshot smoke test](#screenshot-smoke-test) for chat visibility and layout checks.
 
 [Alpha verification record](../design/05-alpha-verification.md)
 
@@ -94,7 +94,7 @@ Run both loot checks with Loot Tracker disabled. Check that repeated matching ca
 
 Serve `fixtures/screenshot.json` with the [two-terminal launch above](../README.md#run-the-loopback-fixture-on-windows).
 
-Enable StreamRS and log into OSRS. In the StreamRS sidebar, select **Allow screenshots**, then chop an oak that produces the configured game message. The client sends the PNG from memory with the observation. The server saves it as `<attachmentId>.png` in `build/recorded-submissions/screenshots/` and prints the full path in the server terminal. With screenshots blocked, the game message still produces its observation. [Screenshot fixture](screenshot.json)
+Enable StreamRS and log into OSRS. In the StreamRS sidebar, turn on **Screenshots** in the plugin settings, then chop an oak that produces the configured game message. The client sends the PNG from memory with the observation. The server saves it as `<attachmentId>.png` in `build/recorded-submissions/screenshots/` and prints the full path in the server terminal. With screenshots blocked, the game message still produces its observation. [Screenshot fixture](screenshot.json)
 
 StreamRS keeps the dimensions of RuneLite's rendered frame when the PNG fits. Each submission can be up to 4 MiB, with 16 KiB reserved from the per-image limit for the observation and multipart framing. Larger PNGs are resized to fit.
 
