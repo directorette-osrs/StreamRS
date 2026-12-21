@@ -185,15 +185,7 @@ public class StreamRsPlugin extends Plugin
     {
         if (event.getGameState() != GameState.LOGGED_IN && event.getGameState() != GameState.LOADING && session != null)
         {
-            session.setAccount(null, null);
-            if (screenshots != null)
-            {
-                screenshots.cancel();
-            }
-            if (observations != null)
-            {
-                observations.reset();
-            }
+            signOut();
         }
     }
 
@@ -202,15 +194,20 @@ public class StreamRsPlugin extends Plugin
     {
         if (session != null)
         {
-            session.setAccount(null, null);
-            if (screenshots != null)
-            {
-                screenshots.cancel();
-            }
-            if (observations != null)
-            {
-                observations.reset();
-            }
+            signOut();
+        }
+    }
+
+    private void signOut()
+    {
+        session.setAccount(null, null);
+        if (screenshots != null)
+        {
+            screenshots.cancel();
+        }
+        if (observations != null)
+        {
+            observations.reset();
         }
     }
 
