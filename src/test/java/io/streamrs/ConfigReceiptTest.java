@@ -90,13 +90,10 @@ public class ConfigReceiptTest
 
         respondWith(config("three", UPLOAD, true));
         heartbeat();
-        assertReceipt(takeNext(), "three", "two", "pending_approval", "sharing_scope");
-        assertTrue(session.view().pending);
-        assertQuiet();
-
-        approve(false);
+        // The same receiver may add categories. They stay off because the player's settings do not enable them.
         assertReceipt(takeNext(), "three", "three", "active", null);
         assertFalse(session.view().pending);
+        assertFalse(session.view().approval.allows("combat"));
         assertQuiet();
     }
 
@@ -167,11 +164,11 @@ public class ConfigReceiptTest
     @Test
     public void anotherAccountsApprovalDoesNotReuseTheOriginalResponseContext() throws Exception
     {
-        String replacement = config("expanded", UPLOAD, true);
+        String replacement = config("expanded", OTHER_UPLOAD, true);
         respondWith(replacement);
         approve(true);
         takeNext();
-        assertReceipt(takeNext(), "expanded", "one", "pending_approval", "sharing_scope");
+        assertReceipt(takeNext(), "expanded", "one", "pending_approval", "receiver_change");
 
         receiver.responseBody = body -> body;
         session.setAccount(99L, "Another player");

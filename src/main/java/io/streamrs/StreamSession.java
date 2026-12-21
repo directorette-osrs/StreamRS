@@ -65,6 +65,7 @@ final class StreamSession
     private final RateWindow captureHour = new RateWindow(HOUR, 20);
     private final RateWindow screenshotMinute = new RateWindow(MINUTE, 2);
     private final RateWindow screenshotHour = new RateWindow(HOUR, 20);
+    private Set<String> enabledCategories = Set.of();
     private ScreenshotChatVisibility screenshotVisibility = ScreenshotChatVisibility.HIDE_SPLIT_PMS;
     private PendingScreenshot pendingScreenshot;
     private URI configUrl;
@@ -352,6 +353,25 @@ final class StreamSession
             if (!sameBinding || !reviewed.containsAll(config.categories)
                 || !containers.containsAll(config.containerEvidence))
             {
+                // Same destination with a valid approval: settings decide the new categories, not a new review.
+                if (sameBinding && approval != null && !store.requiresReview(key(active)))
+                {
+                    Partition current = partition(active);
+                    if (current == null || !current.reapprove)
+                    {
+                        pending = config;
+                        pendingBytes = bytes;
+                        pendingReceiptAccount = null;
+                        Map<String, Boolean> widened = new HashMap<>();
+                        config.categories.forEach(category -> widened.put(category, approval.permissions.containsKey(category)
+                            ? approval.allows(category) : enabledCategories.contains(category)));
+                        approve(new View(), approval.expires, widened);
+                        if (pending == null)
+                        {
+                            return ConfigOutcome.ACTIVE;
+                        }
+                    }
+                }
                 if (pending == null || !pending.fingerprint.equals(config.fingerprint))
                 {
                     pending = config;
@@ -460,6 +480,54 @@ final class StreamSession
         String state = socket == null ? (partition != null && partition.failures > 0 ? "retrying" : "offline")
             : !socket.ready() ? "connecting" : awaiting == null ? "connected" : "waiting for receipts";
         return "\nWebSocket " + state;
+    }
+
+    synchronized void approve(View view, Instant expires)
+    {
+        EventConfig offered = pending == null ? active : pending;
+        if (account == null || !account.equals(view.account) || offered == null || offered != view.offered)
+        {
+            status = "Account or event changed. Review the current offer.";
+            return;
+        }
+        approve(view, expires, permissionsFor(offered));
+    }
+
+    synchronized boolean categoryEnabled(String category)
+    {
+        return enabledCategories.contains(category);
+    }
+
+    /** Settings are the only source of category choices; the server never changes them. */
+    private Map<String, Boolean> permissionsFor(EventConfig offered)
+    {
+        Map<String, Boolean> permissions = new HashMap<>();
+        offered.categories.forEach(category -> permissions.put(category, enabledCategories.contains(category)));
+        return permissions;
+    }
+
+    /** Applies the player's plugin settings. Changes to an approved event are reported like any permission change. */
+    synchronized void setEnabledCategories(Set<String> categories)
+    {
+        if (categories.equals(enabledCategories))
+        {
+            return;
+        }
+        enabledCategories = Set.copyOf(categories);
+        Approval approval = approval(active);
+        if (approval == null)
+        {
+            return;
+        }
+        View view = new View();
+        for (Map.Entry<String, Boolean> entry : new java.util.TreeMap<>(approval.permissions).entrySet())
+        {
+            boolean allowed = enabledCategories.contains(entry.getKey());
+            if (entry.getValue() != allowed)
+            {
+                setPermission(view, entry.getKey(), allowed);
+            }
+        }
     }
 
     synchronized void approve(View view, Instant expires, Map<String, Boolean> permissions)
@@ -693,6 +761,13 @@ final class StreamSession
         }
         partition.records.add(record);
         queue.dirty = true;
+    }
+
+    /** Applying a config can replace the partition, for example when settings widen an approval. */
+    private Partition receiptPartition(Partition sent)
+    {
+        Partition current = partition(active);
+        return current == null ? sent : current;
     }
 
     private void enqueueConfigReceipt(Partition partition, String candidateNonce, String activeNonce, ConfigOutcome outcome)
@@ -1274,7 +1349,7 @@ final class StreamSession
                 {
                     outcome = applyConfig(replacement, response.replacement.bytes, false);
                 }
-                enqueueConfigReceipt(partition, response.replacement.nonce, active.nonce, outcome);
+                enqueueConfigReceipt(receiptPartition(partition), response.replacement.nonce, active.nonce, outcome);
             }
             if (response.status != null && pending == null)
             {
@@ -1416,7 +1491,7 @@ final class StreamSession
                         }
                     }
                 }
-                enqueueConfigReceipt(partition, offer.nonce, active.nonce, outcome);
+                enqueueConfigReceipt(receiptPartition(partition), offer.nonce, active.nonce, outcome);
                 queue.persist();
                 return;
             }

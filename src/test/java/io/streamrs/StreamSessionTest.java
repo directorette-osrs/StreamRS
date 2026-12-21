@@ -1051,7 +1051,7 @@ public class StreamSessionTest
     }
 
     @Test
-    public void inventoryRefreshCanChangeTheItemFilterAndNeedsCategoryApproval() throws Exception
+    public void inventoryRefreshCanChangeTheItemFilterAndNeedsTheCategorySetting() throws Exception
     {
         startFixtureSession();
         load(oakConfig("oak", FIXTURE_UPLOAD), FIXTURE_CONFIG, "oak");
@@ -1061,9 +1061,11 @@ public class StreamSessionTest
         String smoke = fixture("smoke.json");
         recorder.config = smoke;
         session.refresh();
-        await(() -> session.view().pending);
+        await(() -> SMOKE_NONCE.equals(session.view().active.nonce));
+        assertFalse(session.view().pending);
         assertFalse(session.wants(42L, ObservationType.INVENTORY_CHANGED));
-        approve();
+        session.setEnabledCategories(java.util.Set.of("game_messages", "inventory"));
+        assertTrue(session.wants(42L, ObservationType.INVENTORY_CHANGED));
         flush();
         take();
 
@@ -1567,7 +1569,7 @@ public class StreamSessionTest
     }
 
     @Test
-    public void aResponseCannotWidenSharingWithoutANewApproval() throws Exception
+    public void aResponseCanOnlyUseNewCategoriesThePlayerEnabledInSettings() throws Exception
     {
         startFixtureSession();
         load(oakConfig("game-only", UPLOAD), FIXTURE_CONFIG, "game-only");
@@ -1576,10 +1578,16 @@ public class StreamSessionTest
         approve();
         flush();
         assertEquals("permission_snapshot", kind(take().envelope.getAsJsonArray("messages"), 0));
-        assertEquals("game-only", session.view().active.nonce);
-        assertTrue(session.view().pending);
-        assertEquals(SMOKE_NONCE, session.view().offered.nonce);
-        assertFalse(session.view().approval.permissions.containsKey("inventory"));
+        assertEquals(SMOKE_NONCE, session.view().active.nonce);
+        assertFalse(session.view().pending);
+        assertTrue(session.view().approval.permissions.containsKey("inventory"));
+        assertFalse(session.view().approval.allows("inventory"));
+
+        recorder.responseBody = body -> body;
+        session.setEnabledCategories(java.util.Set.of("inventory"));
+        assertTrue(session.view().approval.allows("inventory"));
+        session.setEnabledCategories(java.util.Set.of());
+        assertFalse(session.view().approval.allows("inventory"));
     }
 
     @Test
@@ -1699,10 +1707,9 @@ public class StreamSessionTest
         session.observe(42L, ObservationType.ACTOR_DEATH, death);
         flush();
         take();
-        assertTrue(session.view().pending);
-        assertEquals("alpha-scope", session.view().active.nonce);
-        assertTrue(session.view().approval.containerScope.isEmpty());
-        approve();
+        // The same receiver may add snapshot evidence to categories the player already allowed, and settings
+        // decide the rest.
+        assertFalse(session.view().pending);
         assertEquals("beta-evidence-1", session.view().active.nonce);
         assertEquals(java.util.Set.of("equipment", "inventory"), session.view().approval.containerScope);
         flush();
