@@ -51,78 +51,15 @@ Launch RuneLite in a second terminal. Its StreamRS sidebar starts with the speci
 
 By default, the fixture rereads the served JSON on each POST. When the submitted nonce differs from the file's `configNonce`, the acknowledgment includes the file as `replacementConfig`. A heartbeat works even when no gameplay rule fires. Use a new nonce for changed content. Watch for a `config_receipt` with outcome `active` and the new `activeConfigNonce`. Expanded scope can require player approval. The optional `-PfixtureResponse` switches to explicit response options and disables automatic offers. **Refresh config** fetches the file directly if needed.
 
-For a live swap, copy `fixtures/fishing-loot.json` to `build/live-config.json` and run `.\tools\dev.ps1 serve build/live-config.json`. Once the client reports `fishing-1`, run `Copy-Item .\fixtures\redwood.json .\build\live-config.json -Force` from the repository root in another PowerShell window. Leave both processes running. After the receipt for `redwood-1`, a 350 Firemaking XP gain reports `redwood-burn`. This checks XP only.
-
 To serve a different file or restart the server after a code change, press **Ctrl+C** in the server terminal and confirm with **Y** if prompted. Rerun the server command and wait for the next POST. If you add `"-PfixturePort=8766"` to `serve`, match that port in the config's `uploadUrl` and add `"-PfixtureUrl=http://127.0.0.1:8766/config"` to `run`. Watch the server terminal for POSTs and saved screenshot paths. RuneLite queues authorized uploads locally during a receiver outage within its delivery limits. Pass the same `-PfixtureState=<directory>` and `-PfixtureUrl` to replay that developer queue after restarting RuneLite. [Oak fixture](fixtures/oak.json) · [Bark fixture](fixtures/bark.json)
 
-### VarPlayer changes
+## Manual test walkthroughs
 
-Serve [varplayer.json](fixtures/varplayer.json), log in and approve **VarPlayer changes**. With run energy available, toggle running on and off. Look for `StreamRS diagnostic.run` in the server terminal with `varplayer_id` 173 and `value` 1 then 0. To monitor another VarPlayer (varp), change the ID filter, rule ID and config nonce. Varbit sharing is independent.
-
-### Varbit changes
-
-Serve [varbit.json](fixtures/varbit.json), log in and approve **varbit changes**. Toggle Thick Skin on and off with prayer points available. Look for `StreamRS diagnostic.thick-skin` in the server terminal with `varbit_id` 4104 and `value` 1 then 0. To monitor another varbit, change the ID filter, rule ID and config nonce.
-
-### Barrows activity loot
-
-Serve [barrows.json](fixtures/barrows.json) using the two PowerShell terminals above. Enable RuneLite Loot Tracker, log in and approve **activity loot**. The sidebar shows Loot Tracker status. A Barrows reward callback prints `StreamRS diagnostic.barrows` with the source. If the chest includes Ahrim pieces, the same observation includes only those stacks under `ahrim`. Remove the diagnostic rule and change the nonce to send only qualifying chests. [Supported sources and limits](design/07-rc-config-reference.md#activity-loot)
-
-## Release candidate verification
-
-Use `fixtures/rc-reference.json` with the two-terminal launch above. To start with a clean RuneLite installation directory, create an empty directory and add `"-PruneliteHome=<directory>"` to `.\tools\dev.ps1 run`. This overrides RuneLite's home for that launch while the build still takes the client JARs from your launcher cache. Use a fresh `-PfixtureState=<directory>` to test clean StreamRS consent. Reuse both paths when checking restart or expiry.
-
-For a live run with an existing RuneLite login setup, omit `-PruneliteHome` and use a dedicated `-PfixtureState` directory. Log into the game in the Gradle-launched client. RuneLite provides a Jagex account panel in developer mode if the client needs its initial login setup. [RuneLite Jagex account setup](https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts)
-
-For a response update, pass `-PfixtureResponse=build/rc-response.json` to the server and initialize the file to `{}` before starting it. In RuneLite, approve the offered scope and chop an oak. After the recorder shows `oak-message`, copy `fixtures/rc-replacement-response.json` to `build/rc-response.json`. The next submission or heartbeat triggers the response. Look for an `active` config receipt with `candidateConfigNonce` and `activeConfigNonce` both set to `rc-reference-2`. Chop an oak again and then a willow. The replacement only reports `willow-message` and requests a screenshot when screenshots are allowed and capture budget is available. [Config reference](design/07-rc-config-reference.md) · [Review and verification](design/08-rc-review.md)
-
-## Beta loopback verification
-
-Use [the Beta fixture](fixtures/beta.json) with the Windows launcher above. Enable StreamRS, sign into OSRS, then use **Review sharing** to approve combat, equipment, backpack, and screenshots. The consent dialog discloses full container snapshots when a config requests them. An approval for the Alpha change observations needs additional local review before StreamRS can send full snapshots.
-
-[Beta verification record](design/06-beta-verification.md)
-
-| Live exercise | Expected recorder output |
-| --- | --- |
-| Deal two positive hits on NPC 2793 (a cow) with different gear equipped | Each `hit-with-gear` observation carries the gear worn at the time of that hit. |
-| Equip a bronze axe | `bronze-axe-equipped` carries the worn slots at the time of the change. |
-| Kill NPC 2793 while it is targeting you or you are targeting it | `death-evidence` and `death-gear` share one observation with backpack, equipment, and one PNG. The watermark on the PNG carries the observation ID and frame capture time in UTC. |
-| Start with zero oak logs, acquire one, make an unrelated backpack change, remove the logs, and reacquire one | Two `first-oak-log` observations. Allow 60 seconds after earlier captures if you want two images after the death check. With the capture budget spent, the later observation still arrives. |
-| Keep the approved client running for a minute | A heartbeat carries `pluginVersion` and the active `configNonce`. |
-
-For response-config and restart checks, start the server with `-PfixtureResponse=<path to JSON file>` and RuneLite with `-PfixtureState=<directory>`. The server rereads the response file after each POST. Put a complete config with the same `eventId` and `uploadUrl` and a new nonce under `replacementConfig`. The next eligible request uses the new nonce. Set the response file to `{"loseAcknowledgment":true}` to record a message and drop its reply. Close RuneLite after the recorder prints the POST, change the file to `{}`, then restart RuneLite with the same fixture settings and sign into the same account. Compare the replayed message ID, UTC time, and attachment with the first POST. Keep the same fixture server running during this check so the recorder can recognize duplicate IDs.
-
-## Alpha RuneLite verification
-
-Run the replay tests with `.\tools\dev.ps1 test --tests io.streamrs.StreamSessionTest`, or `./gradlew test --tests io.streamrs.StreamSessionTest` on macOS and Linux. The tests load [the smoke config](fixtures/smoke.json) through the normal config compiler, approve its categories, replay RuneLite inputs, and inspect the recorded submissions. They cover `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, and `matches`, including typed captures, matching and ignored inputs, and selected fields. The inventory replay also changes the target from oak to willow through a config refresh.
-
-To exercise the filters with live gameplay, follow the two-terminal launch above and serve `fixtures/smoke.json`.
-
-Enable StreamRS and log into OSRS. PowerShell prints `StreamRS config loaded` when the config is active. The fixture automatically approves eligible categories when the prefilled config URL and its receiver are on localhost. Wait for the `permission_snapshot` POST, then try an action from the table. Each observation carries the matching rule IDs. Use the sidebar to block categories or stop sharing during the run. A config with a different URL or a remote receiver requires **Review sharing**.
-
-| Rule | Live action and expected output |
-| --- | --- |
-| `oak-message` | Chop an oak that yields the exact oak-log success message. The observation carries the message type. |
-| `yew-message` | Chop yews and tally the success messages. Check the observations against that tally and record the Game chat filter setting and observed message type. Starting a chop, unrelated XP, and player chat with the same text stay silent for this rule. |
-| `bark-award` | Receive Anima-infused bark. The observation carries the award quantity. |
-| `oak-inventory` | Add oak logs to your backpack. The observation carries the item ID and positive count change. Removing logs stays silent. |
-| `equip-bronze-axe` | Equip a bronze axe when none is equipped. The observation carries its item ID. |
-| `woodcutting-xp` | Gain Woodcutting XP. The observation carries the XP gain. |
-| `region-entry` | Cross into the overworld region containing Lumbridge Castle (12850) from a neighboring region. The observation carries both region IDs. |
-| `instance-region-entry` | Enter or move between template regions in a real instance. Check the previous and current template region IDs and `instanced: true`. Staying in the same region produces zero transitions. |
-| `local-hit` | Deal repeated hits of 1–99 damage to one NPC. Each matching hit carries its own ID, damage, and selected combat context. Hop worlds and verify the first new observation has a fresh session ID and starts at sequence 1. |
-| `nearby-death` | Kill an NPC while you or the NPC is still targeting the other. Check the NPC ID, index, world, tick, and world view when available. Disable the hit rule to exercise death reporting independently. |
-| `npc-loot` | Kill an NPC that produces a ground drop recognized by RuneLite. The observation carries the NPC ID and the item stacks. |
-| `server-npc-loot` | Receive a script-reported NPC drop. Look for `server_npc_loot` with the NPC ID and item stacks. Some successful pickpockets use this event too. |
-
-Run both loot checks with Loot Tracker disabled. Check that repeated matching callbacks have distinct IDs. Block the loot category, remove one source rule, and try a predicate that excludes the tested NPC to verify each form of suppression. Record the RuneLite version, world or instance, NPC or activity, game and client settings, and the relevant recorder lines for each test. Use the [screenshot smoke test](#screenshot-smoke-test) for chat visibility and layout checks.
-
-[Alpha verification record](design/05-alpha-verification.md)
+[fixtures/README.md](fixtures/README.md) lists each fixture and has the in-game walkthroughs: live swap, fishing and loot, VarPlayer, varbit, Barrows, release candidate, Beta, Alpha and screenshots.
 
 ## Current catalog
 
 Use `"schemaVersion": 1, "catalogVersion": 2` and a new nonce for HTTPS rules covering all eleven event types. See the [machine-readable HTTPS catalog](design/catalog-v2.json) and [Fishing and loot example](fixtures/fishing-loot.json). For remote use, replace the example's loopback upload URL with your approved HTTPS endpoint. Changing catalog versions requires separate sharing approval and clears the old delivery queue on approval. Version 1 retains the original Forestry restriction over HTTPS.
-
-For local testing, run `.\tools\dev.ps1 serve fixtures/fishing-loot.json`. After login and the initial snapshot, wait a game tick and catch shrimp. A Fishing XP increase reports `fishing`. The exact success message can independently report `catch`. A ground loot notification with at least 10 coins in one stack reports `coins`. The kill-count pattern illustrates numeric captures using synthetic text.
 
 The following evidence combinations are available only in the loopback development launch. Omit evidence in HTTPS configs.
 
@@ -162,15 +99,3 @@ Example config for an organizer serving JSON over HTTPS.
 ~~~
 
 The tests switch to a second rule that extracts a bark quantity into a different payload. The recorder can simulate a lost acknowledgment. The standard plugin uses HTTPS for both exchanges.
-
-## Screenshot smoke test
-
-Serve `fixtures/screenshot.json` with the [two-terminal launch above](#run-the-loopback-fixture-on-windows).
-
-Enable StreamRS and log into OSRS. In the StreamRS sidebar, select **Allow screenshots**, then chop an oak that produces the configured game message. The client sends the PNG from memory with the observation. The server saves it as `<attachmentId>.png` in `build/recorded-submissions/screenshots/` and prints the full path in the server terminal. With screenshots blocked, the game message still produces its observation. [Screenshot fixture](fixtures/screenshot.json)
-
-StreamRS keeps the dimensions of RuneLite's rendered frame when the PNG fits. Each submission can be up to 4 MiB, with 16 KiB reserved from the per-image limit for the observation and multipart framing. Larger PNGs are resized to fit.
-
-In RuneLite's **StreamRS** plugin settings, **Chat in screenshots** defaults to **Hide Split PMs**. You can also choose **Show All** or **Hide All**. The setting belongs to your RuneLite profile. Like Dink, StreamRS hides the selected chat widgets for the next frame and restores them after capture. RuneLite supplies the rendered frame, including in Stretched Mode. If a capture is omitted, the fixture logs `StreamRS screenshot omitted` with the reason and sends the observation alone. [Dink capture implementation](https://github.com/pajlads/DinkPlugin/blob/master/src/main/java/dinkplugin/util/Utils.java#L311-L324)
-
-The Beta fixture also exercises screenshot eligibility for selected NPC deaths and first acquisitions.
