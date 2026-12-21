@@ -14,7 +14,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import okhttp3.OkHttpClient;
@@ -24,6 +23,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import static io.streamrs.TestSupport.await;
 import static org.junit.Assert.*;
 
 public class ConfigReceiptTest
@@ -267,15 +267,5 @@ public class ConfigReceiptTest
             assertEquals(reason, receipt.get("reason").getAsString());
         }
         assertTrue(receipt.get("createdAt").getAsString().endsWith("Z"));
-    }
-
-    private static void await(BooleanSupplier complete) throws InterruptedException
-    {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-        while (!complete.getAsBoolean() && System.nanoTime() < deadline)
-        {
-            Thread.sleep(10);
-        }
-        assertTrue(complete.getAsBoolean());
     }
 }

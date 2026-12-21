@@ -7,19 +7,13 @@ import io.streamrs.RecordingReceiver.Post;
 import io.streamrs.StreamRsConfig.ScreenshotChatVisibility;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.TimeUnit;
-import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import okhttp3.OkHttpClient;
@@ -27,6 +21,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import io.streamrs.TestSupport.TestClock;
+import static io.streamrs.TestSupport.await;
+import static io.streamrs.TestSupport.fixture;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -66,7 +63,7 @@ public class RcReferenceTest
                 observations.get(1).getAsJsonObject("outputs"));
             assertTrue(replay.messages("aggregate_summary").isEmpty());
 
-            replay.clock.seconds = 60;
+            replay.clock.setSeconds(60);
             replay.session.pump();
             replay.drain();
             JsonObject sum = replay.summary("bark-per-minute");
@@ -169,13 +166,15 @@ public class RcReferenceTest
         {
             for (int round = 1; round <= 25; round++)
             {
-                forestry.clock.seconds = broad.clock.seconds = round;
+                forestry.clock.setSeconds(round);
+                broad.clock.setSeconds(round);
                 replayRound(forestry, round);
                 replayRound(broad, round);
             }
             forestry.drain();
             broad.drain();
-            forestry.clock.seconds = broad.clock.seconds = 60;
+            forestry.clock.setSeconds(60);
+                broad.clock.setSeconds(60);
             forestry.session.pump();
             broad.session.pump();
             forestry.drain();
@@ -236,11 +235,6 @@ public class RcReferenceTest
             .findFirst().orElseThrow();
     }
 
-    private static String fixture(String name) throws IOException
-    {
-        return Files.readString(Path.of("fixtures", name));
-    }
-
     private static JsonObject json(String source) throws IOException
     {
         return Wire.object(Wire.bytes(source));
@@ -251,19 +245,9 @@ public class RcReferenceTest
         return "You've been awarded " + quantity + " Anima-infused bark.";
     }
 
-    private static void await(BooleanSupplier predicate) throws InterruptedException
-    {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!predicate.getAsBoolean() && System.nanoTime() < deadline)
-        {
-            Thread.sleep(10);
-        }
-        assertTrue("Timed out waiting for fixture", predicate.getAsBoolean());
-    }
-
     private static final class Replay implements AutoCloseable
     {
-        private final ReplayClock clock = new ReplayClock();
+        private final TestClock clock = new TestClock(Instant.parse(START));
         private final List<Post> posts = new CopyOnWriteArrayList<>();
         private final List<ScreenshotChatVisibility> screenshotModes = new ArrayList<>();
         private final RecordingReceiver recorder;
@@ -277,7 +261,7 @@ public class RcReferenceTest
             recorder = new RecordingReceiver(directory.resolve("recorded"), posts::add, ignored -> {});
             recorder.config = config;
             http = StreamSession.httpClient(new OkHttpClient.Builder()).addInterceptor(recorder).build();
-            session = new StreamSession(new LocalState(directory), http, clock, clock::nanoseconds,
+            session = new StreamSession(new LocalState(directory), http, clock, clock::nanos,
                 expanded ? FixtureEndpoint::parse : Wire::endpoint);
             session.start();
             session.setAccount(ACCOUNT, "Fixture player");
@@ -332,7 +316,7 @@ public class RcReferenceTest
             await(() -> http.dispatcher().runningCallsCount() == 0);
             for (int attempt = 0; attempt < 10 && session.view().queueDepth != 0; attempt++)
             {
-                clock.seconds += 6;
+                clock.advance(Duration.ofSeconds(6));
                 session.pump();
                 await(() -> http.dispatcher().runningCallsCount() == 0);
             }
@@ -371,35 +355,6 @@ public class RcReferenceTest
         {
             session.suspend();
             http.dispatcher().executorService().shutdownNow();
-        }
-    }
-
-    private static final class ReplayClock extends Clock
-    {
-        private static final Instant EPOCH = Instant.parse(START);
-        private volatile long seconds;
-
-        long nanoseconds()
-        {
-            return TimeUnit.SECONDS.toNanos(seconds);
-        }
-
-        @Override
-        public ZoneId getZone()
-        {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone)
-        {
-            return zone.equals(ZoneOffset.UTC) ? this : Clock.fixed(instant(), zone);
-        }
-
-        @Override
-        public Instant instant()
-        {
-            return EPOCH.plusSeconds(seconds);
         }
     }
 }

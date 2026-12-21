@@ -1,0 +1,8 @@
+// Adds JaCoCo for '.\tools\dev.ps1 coverage' only. build.gradle and the player jar never see it.
+rootProject {
+    pluginManager.withPlugin('java') {
+        pluginManager.apply('jacoco')
+        jacoco.toolVersion = '0.8.12'
+        jacocoTestReport.reports.csv.required = true
+    }
+}

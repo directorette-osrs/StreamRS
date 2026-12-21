@@ -13,6 +13,7 @@ Run from the repository root in PowerShell. Extra arguments go to Gradle; quote 
 - `.\tools\dev.ps1 serve <fixture>` starts the loopback fixture server (long-running).
 - `.\tools\dev.ps1 run` launches RuneLite against the fixture server (long-running).
 - `.\tools\dev.ps1 jar-check` builds the player jar and fails if test or dev code is in it. Run it after touching `src/main`.
+- `.\tools\dev.ps1 coverage` prints line and branch coverage of `src/main` per class.
 - `.\tools\dev.ps1 live-check` runs the tests, then the TLS loopback live check (about 2 minutes).
 - `.\tools\dev.ps1 bump <version>` sets the plugin version.
 
