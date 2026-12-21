@@ -86,6 +86,9 @@ tasks.register('configStub', JavaExec) {
         if (fixtureResponse.isPresent()) {
             args file(fixtureResponse.get()).absolutePath
         }
+        if (project.hasProperty('fixtureDrop')) {
+            args '--drop'
+        }
     }
 }
 
@@ -133,10 +136,7 @@ tasks.register('liveCheck', JavaExec) {
     description = 'Exercise the TLS loopback receiver and compare 149 concurrent sessions.'
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'io.streamrs.LiveCheck'
-    systemProperty 'javax.net.ssl.trustStore', file('build/ws-trust.p12').absolutePath
-    systemProperty 'javax.net.ssl.trustStorePassword', 'changeit'
     if (project.hasProperty('functionalOnly')) {
         args 'functional'
     }
-    environment 'PYTHONPATH', file('build/ws-python').absolutePath
 }

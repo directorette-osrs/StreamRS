@@ -7,7 +7,7 @@ Usage: .\tools\dev.ps1 <command> [arguments]
   check <config> [cases] [gradle args]   Compile a config offline and replay cases. Add -Ploopback for fixtures.
   serve <fixture> [gradle args]          Start the loopback fixture server.
   run [gradle args]                      Launch RuneLite against http://127.0.0.1:8765/config.
-  live-check                             Run the Python TLS live check (tools\check-live.ps1).
+  live-check                             Run the tests, then the TLS loopback live check.
   bump <version>                         Set the plugin version.
 
 Quote -P arguments, for example "-PfixtureState=build/state".
@@ -65,7 +65,7 @@ switch ($command) {
         $task = { Invoke-Filtered '^StreamRS ' $gradleArgs }
     }
     'live-check' {
-        $task = { & .\tools\check-live.ps1 }
+        $task = { & .\gradlew.bat --console=plain test liveCheck @rest }
     }
     'bump' {
         if ($rest.Count -ne 1 -or $rest[0] -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { Exit-Usage }
