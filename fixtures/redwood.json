@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 2,
+  "eventId": "demo",
+  "configNonce": "redwood-1",
+  "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+  "offeredCategories": ["xp"],
+  "rules": [
+    {
+      "id": "redwood-burn",
+      "event": "skill_xp",
+      "where": [
+        {"field": "skill", "op": "eq", "value": "FIREMAKING"},
+        {"field": "xp_delta", "op": "eq", "value": 350}
+      ],
+      "output": [
+        {"field": "skill", "path": ["skill"]},
+        {"field": "xp_delta", "path": ["xp_delta"]}
+      ]
+    }
+  ]
+}

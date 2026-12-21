@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 2,
+  "transport": "https",
+  "evidence": [],
+  "operators": {
+    "integer": [
+      "eq",
+      "ne",
+      "lt",
+      "lte",
+      "gt",
+      "gte"
+    ],
+    "boolean": [
+      "eq",
+      "ne"
+    ],
+    "string": [
+      "eq",
+      "ne",
+      "ieq",
+      "matches"
+    ],
+    "stackArray": []
+  },
+  "ruleCallbacks": [
+    "Count",
+    "Webhook"
+  ],
+  "aggregatesByExportType": {
+    "integer": [
+      "Sum",
+      "Max",
+      "Distinct"
+    ],
+    "boolean": [
+      "Distinct"
+    ],
+    "string": [
+      "Distinct"
+    ],
+    "stackArray": []
+  },
+  "events": {
+    "game_message": {
+      "category": "game_messages",
+      "fields": {
+        "text": "string",
+        "message_type": "string",
+        "quantity": "integer",
+        "item_kind": "string"
+      },
+      "filterOnly": [
+        "text"
+      ],
+      "requiresCapture": [
+        "quantity",
+        "item_kind"
+      ],
+      "positiveTextOperators": [
+        "eq",
+        "ieq",
+        "matches"
+      ],
+      "messageTypes": [
+        "GAMEMESSAGE",
+        "SPAM"
+      ]
+    },
+    "npc_ground_loot": {
+      "category": "loot",
+      "fields": {
+        "npc_id": "integer",
+        "items": "stackArray",
+        "item_id": "integer",
+        "quantity": "integer"
+      },
+      "filterOnly": [
+        "item_id",
+        "quantity"
+      ],
+      "sameStack": {
+        "item_id": "itemId",
+        "quantity": "quantity"
+      }
+    },
+    "server_npc_loot": {
+      "category": "loot",
+      "fields": {
+        "npc_id": "integer",
+        "items": "stackArray",
+        "item_id": "integer",
+        "quantity": "integer"
+      },
+      "filterOnly": [
+        "item_id",
+        "quantity"
+      ],
+      "sameStack": {
+        "item_id": "itemId",
+        "quantity": "quantity"
+      }
+    },
+    "activity_loot": {
+      "category": "activity_loot",
+      "fields": {
+        "source": "string",
+        "items": "stackArray",
+        "item_id": "integer",
+        "quantity": "integer"
+      },
+      "filterOnly": ["item_id", "quantity"],
+      "sameStack": {"item_id": "itemId", "quantity": "quantity"},
+      "additionalOperators": {"item_id": {"in": {"type": "integerArray", "minItems": 1, "maxItems": 64, "minimum": 1}}},
+      "projectMatchingStacksOnly": true,
+      "sources": [
+        "barrows", "chambers_of_xeric", "theatre_of_blood", "tombs_of_amascut",
+        "moons_of_peril", "fortis_colosseum", "doom_of_mokhaiotl", "guardians_of_the_rift",
+        "tempoross_reward_pool", "wintertodt_reward_cart"
+      ]
+    },
+    "npc_hit": {
+      "category": "combat",
+      "fields": {
+        "npc_id": "integer",
+        "npc_index": "integer",
+        "world_view_id": "integer",
+        "world": "integer",
+        "tick": "integer",
+        "hitsplat_type": "integer",
+        "amount": "integer",
+        "is_mine": "boolean"
+      }
+    },
+    "actor_death": {
+      "category": "combat",
+      "fields": {
+        "npc_id": "integer",
+        "npc_index": "integer",
+        "world_view_id": "integer",
+        "world": "integer",
+        "tick": "integer"
+      }
+    },
+    "skill_xp": {
+      "category": "xp",
+      "fields": {
+        "xp_before": "integer",
+        "xp_after": "integer",
+        "xp_delta": "integer",
+        "skill": "string"
+      }
+    },
+    "region_transition": {
+      "category": "location",
+      "fields": {
+        "from_region_id": "integer",
+        "to_region_id": "integer",
+        "instanced": "boolean"
+      }
+    },
+    "varbit_changed": {
+      "category": "varbits",
+      "fields": {
+        "varbit_id": "integer",
+        "value": "integer"
+      }
+    },
+    "varplayer_changed": {
+      "category": "varplayers",
+      "fields": {
+        "varplayer_id": "integer",
+        "value": "integer"
+      }
+    },
+    "equipment_changed": {
+      "category": "equipment",
+      "fields": {
+        "item_id": "integer",
+        "count_before": "integer",
+        "count_after": "integer",
+        "delta": "integer"
+      }
+    },
+    "inventory_changed": {
+      "category": "inventory",
+      "fields": {
+        "item_id": "integer",
+        "count_before": "integer",
+        "count_after": "integer",
+        "delta": "integer"
+      }
+    }
+  }
+}

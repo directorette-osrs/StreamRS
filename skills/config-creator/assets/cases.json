@@ -1,0 +1,45 @@
+{
+  "cases": [
+    {
+      "event": "game_message",
+      "fields": {"message_type": "SPAM", "text": "You've been awarded <col=ff0000>10</col> Anima-infused bark."},
+      "outputs": {"bark": {"award": {"amount": 10}}}
+    },
+    {
+      "event": "game_message",
+      "fields": {"message_type": "SPAM", "text": "You've been awarded 9 Anima-infused bark."},
+      "outputs": {}
+    },
+    {
+      "event": "skill_xp",
+      "fields": {"skill": "FISHING", "xp_before": 1000, "xp_after": 1040, "xp_delta": 40},
+      "outputs": {},
+      "contributions": {"fishing-xp": {"callback": "sum", "windowSeconds": 60, "value": 40}}
+    },
+    {
+      "event": "skill_xp",
+      "fields": {"skill": "COOKING", "xp_before": 1000, "xp_after": 1040, "xp_delta": 40},
+      "outputs": {}
+    },
+    {
+      "event": "activity_loot",
+      "fields": {"source": "barrows", "items": [{"itemId": 995, "quantity": 20}, {"itemId": 4708, "quantity": 1}]},
+      "outputs": {"ahrim": {"source": "barrows", "items": [{"itemId": 4708, "quantity": 1}]}}
+    },
+    {
+      "event": "activity_loot",
+      "fields": {"source": "barrows", "items": [{"itemId": 995, "quantity": 20}]},
+      "outputs": {}
+    },
+    {
+      "event": "npc_ground_loot",
+      "fields": {"npc_id": 123, "items": [{"itemId": 995, "quantity": 10}]},
+      "outputs": {"ten-coins": {"npc": 123}}
+    },
+    {
+      "event": "npc_ground_loot",
+      "fields": {"npc_id": 123, "items": [{"itemId": 995, "quantity": 9}, {"itemId": 100, "quantity": 10}]},
+      "outputs": {}
+    }
+  ]
+}

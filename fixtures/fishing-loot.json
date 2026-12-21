@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 2,
+  "eventId": "demo",
+  "configNonce": "fishing-1",
+  "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+  "offeredCategories": [
+    "game_messages",
+    "xp",
+    "loot"
+  ],
+  "rules": [
+    {
+      "id": "catch",
+      "event": "game_message",
+      "where": [
+        {
+          "field": "text",
+          "op": "ieq",
+          "value": "You catch some shrimps."
+        }
+      ],
+      "output": [
+        {
+          "field": "message_type",
+          "path": [
+            "message_type"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kill-count",
+      "event": "game_message",
+      "where": [
+        {
+          "field": "quantity",
+          "op": "gte",
+          "value": 10
+        },
+        {
+          "field": "text",
+          "op": "matches",
+          "value": "Your kill count is: ([0-9]+)\\.",
+          "captures": {
+            "quantity": 1
+          }
+        }
+      ],
+      "output": [
+        {
+          "field": "quantity",
+          "path": [
+            "quantity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fishing",
+      "event": "skill_xp",
+      "where": [
+        {
+          "field": "skill",
+          "op": "matches",
+          "value": "(?i)fishing"
+        },
+        {
+          "field": "xp_delta",
+          "op": "gt",
+          "value": 0
+        }
+      ],
+      "output": [
+        {
+          "field": "skill",
+          "path": [
+            "skill"
+          ]
+        },
+        {
+          "field": "xp_delta",
+          "path": [
+            "xp_delta"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "coins",
+      "event": "npc_ground_loot",
+      "where": [
+        {
+          "field": "item_id",
+          "op": "eq",
+          "value": 995
+        },
+        {
+          "field": "quantity",
+          "op": "gte",
+          "value": 10
+        }
+      ],
+      "output": [
+        {
+          "field": "npc_id",
+          "path": [
+            "npc_id"
+          ]
+        }
+      ]
+    }
+  ]
+}

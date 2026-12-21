@@ -23,6 +23,8 @@ import java.util.function.Function;
 final class EventConfig
 {
     static final int MAX_CONFIG_BYTES = 64 * 1024;
+    private static final int MAX_RULES = 64;
+    private static final int MAX_RULES_PER_EVENT = 16;
     private static final int MAX_PROJECTIONS = 16;
     private static final int MAX_PATH_SEGMENTS = 4;
     private static final Set<String> MESSAGE_TYPES = Set.of("GAMEMESSAGE", "SPAM");
@@ -35,6 +37,7 @@ final class EventConfig
     private static final java.util.regex.Pattern WHITESPACE =
         java.util.regex.Pattern.compile("[\\p{javaWhitespace}\\p{Zs}]+");
 
+    final int catalogVersion;
     final String eventId;
     final String nonce;
     final URI uploadUrl;
@@ -46,6 +49,7 @@ final class EventConfig
     private EventConfig(JsonObject source, String eventId, String nonce, URI uploadUrl, Set<String> categories,
         Map<ObservationType, List<Rule>> rules)
     {
+        this.catalogVersion = source.get("catalogVersion").getAsInt();
         this.fingerprint = Wire.digest(Wire.bytes(Wire.canonical(source).toString()));
         this.eventId = eventId;
         this.nonce = nonce;
@@ -56,6 +60,22 @@ final class EventConfig
         rules.values().forEach(list -> list.forEach(rule -> rule.actions.stream().filter(EvidenceAction::isContainer)
             .forEach(action -> containers.add(action.category))));
         this.containerEvidence = Set.copyOf(containers);
+    }
+
+    static boolean isSocket(URI uri)
+    {
+        return Set.of("ws", "wss").contains(uri.getScheme());
+    }
+
+    static URI receiver(String text, Function<String, URI> endpoint)
+    {
+        // Apply the same URL normalization and loopback policy as the corresponding HTTP handshake.
+        if (text.startsWith("wss://") || text.startsWith("ws://"))
+        {
+            URI handshake = endpoint.apply("http" + text.substring(2));
+            return URI.create("ws" + handshake.toASCIIString().substring(4));
+        }
+        return endpoint.apply(text);
     }
 
     static EventConfig parse(byte[] bytes) throws IOException
@@ -69,13 +89,24 @@ final class EventConfig
         JsonObject root = Wire.object(bytes);
         Wire.keys(root, Set.of("schemaVersion", "catalogVersion", "eventId", "configNonce", "uploadUrl",
             "offeredCategories", "rules"), Set.of());
-        Wire.integer(root.get("schemaVersion"), 1, 1);
-        Wire.integer(root.get("catalogVersion"), 1, 1);
+        boolean live = Wire.integer(root.get("schemaVersion"), 1, 2) == 2;
+        boolean extended = Wire.integer(root.get("catalogVersion"), 1, 2) == 2;
         String eventId = Wire.token(root.get("eventId"));
         String nonce = Wire.token(root.get("configNonce"));
-        URI uploadUrl = endpoint.apply(Wire.string(root.get("uploadUrl"), 2048));
+        URI uploadUrl = receiver(Wire.string(root.get("uploadUrl"), 2048), endpoint);
+        Wire.require(live == isSocket(uploadUrl), "Use schema 2 for WebSocket delivery and schema 1 for HTTP");
         boolean fixtureCatalog = expandedCatalog && Wire.isLoopback(uploadUrl);
-        Set<String> supportedCategories = ObservationType.categories(fixtureCatalog);
+        Set<String> supportedCategories = ObservationType.categories(extended || fixtureCatalog);
+        if (!extended)
+        {
+            supportedCategories.remove(ObservationType.ACTIVITY_LOOT.category);
+            supportedCategories.remove(ObservationType.VARBIT_CHANGED.category);
+            supportedCategories.remove(ObservationType.VARPLAYER_CHANGED.category);
+        }
+        if (!fixtureCatalog || live)
+        {
+            supportedCategories.remove(ObservationType.SCREENSHOTS);
+        }
         Set<String> categories = new LinkedHashSet<>();
         for (JsonElement entry : Wire.array(root.get("offeredCategories"), 1, supportedCategories.size()))
         {
@@ -85,30 +116,24 @@ final class EventConfig
         }
 
         Map<ObservationType, List<Rule>> rules = new EnumMap<>(ObservationType.class);
-        Map<ObservationType, JsonObject> maximumOutputs = new EnumMap<>(ObservationType.class);
         Set<String> ruleIds = new LinkedHashSet<>();
-        for (JsonElement element : Wire.array(root.get("rules"), 0, 16))
+        for (JsonElement element : Wire.array(root.get("rules"), 0, MAX_RULES))
         {
             JsonObject object = Wire.object(element);
-            ObservationType type = ObservationType.lookup(Wire.field(object.get("event")), fixtureCatalog);
+            ObservationType type = ObservationType.lookup(Wire.field(object.get("event")), extended || fixtureCatalog);
             Wire.require(categories.contains(type.category), "Rule category must be offered");
-            Rule rule = compile(type, object, categories, fixtureCatalog, uploadUrl, endpoint);
+            List<Rule> eventRules = rules.computeIfAbsent(type, key -> new ArrayList<>());
+            Wire.require(eventRules.size() < MAX_RULES_PER_EVENT, "Too many rules for " + type.key);
+            Rule rule = compile(type, object, categories, extended, fixtureCatalog, uploadUrl, endpoint);
             Wire.require(ruleIds.add(rule.id), "Duplicate rule ID");
-            if (rule.aggregate == null)
-            {
-                JsonObject maximumProjection = rule.project(type.maxFields);
-                Wire.require(Wire.bytes(maximumProjection.toString()).length <= 2048, "Rule output exceeds 2 KiB");
-                maximumOutputs.computeIfAbsent(type, key -> new JsonObject()).add(rule.id, maximumProjection);
-            }
-            rules.computeIfAbsent(type, key -> new ArrayList<>()).add(rule);
+            eventRules.add(rule);
         }
-        maximumOutputs.values().forEach(output -> Wire.require(Wire.bytes(output.toString()).length <= 8192,
-            "Combined outputs exceed 8 KiB"));
         rules.replaceAll((type, list) -> List.copyOf(list));
         return new EventConfig(root, eventId, nonce, uploadUrl, categories, rules);
     }
 
-    private static Rule compile(ObservationType type, JsonObject object, Set<String> categories, boolean fixtureEvidence,
+    private static Rule compile(ObservationType type, JsonObject object, Set<String> categories,
+        boolean extended, boolean fixtureEvidence,
         URI uploadUrl, Function<String, URI> endpoint)
     {
         Wire.keys(object, Set.of("id", "event", "where"), Set.of("output", "callback", "evidence"));
@@ -128,6 +153,9 @@ final class EventConfig
         }
         List<Condition> conditions = new ArrayList<>();
         Set<String> captured = new java.util.HashSet<>();
+        List<Condition> stackConditions = new ArrayList<>();
+        List<Condition> captureConditions = new ArrayList<>();
+        Set<String> requiredCaptures = new LinkedHashSet<>();
         boolean positiveTextMatch = false;
         boolean npcSelected = false;
         boolean localHit = false;
@@ -141,11 +169,33 @@ final class EventConfig
             Wire.keys(clause, Set.of("field", "op", "value"), Set.of("captures"));
             String field = Wire.field(clause.get("field"));
             String op = Wire.string(clause.get("op"), 8);
-            JsonPrimitive fieldType = type.filterField(field).getAsJsonPrimitive();
+            if (extended && type.maxFields.has("items") && (field.equals("item_id") || field.equals("quantity")))
+            {
+                Wire.require(!clause.has("captures"), "Captures require a regex");
+                if (type == ObservationType.ACTIVITY_LOOT && field.equals("item_id") && op.equals("in"))
+                {
+                    Set<Integer> ids = new LinkedHashSet<>();
+                    for (JsonElement idValue : Wire.array(clause.get("value"), 1, 64))
+                    {
+                        ids.add(Wire.integer(idValue, 1, Integer.MAX_VALUE));
+                    }
+                    stackConditions.add(stack -> ids.contains(stack.get("itemId").getAsInt()));
+                }
+                else
+                {
+                    stackConditions.add(comparison(field.equals("item_id") ? "itemId" : field, op,
+                        new JsonPrimitive(Wire.integer(clause.get("value"), Integer.MIN_VALUE, Integer.MAX_VALUE))));
+                }
+                continue;
+            }
+            boolean capture = extended && type == ObservationType.GAME_MESSAGE
+                && (field.equals("quantity") || field.equals("item_kind"));
+            JsonPrimitive fieldType = capture ? type.maxFields.getAsJsonPrimitive(field)
+                : type.filterField(field).getAsJsonPrimitive();
             if (op.equals("matches"))
             {
                 String target = Wire.string(clause.get("value"), 256);
-                Wire.require(type == ObservationType.GAME_MESSAGE && field.equals("text") && !target.isEmpty(),
+                Wire.require((field.equals("text") || extended && fieldType.isString()) && !target.isEmpty(),
                     "Regex requires a supported text field and a pattern");
                 Pattern pattern;
                 try
@@ -158,12 +208,24 @@ final class EventConfig
                     throw new IllegalArgumentException("Invalid supported regex");
                 }
                 Map<String, Integer> captures = compileCaptures(clause, captured, pattern.groupCount());
-                conditions.add(fields -> regexMatch(pattern.matcher(fields.get("text").getAsString()), captures, fields));
+                Wire.require(field.equals("text") || captures.isEmpty(), "Only message text supports captures");
+                if (capture)
+                {
+                    requiredCaptures.add(field);
+                }
+                (capture ? captureConditions : conditions).add(fields -> fields.has(field)
+                    && regexMatch(pattern.matcher(fields.get(field).getAsString()), captures, fields));
             }
             else
             {
                 Wire.require(!clause.has("captures"), "Captures require a regex");
                 JsonPrimitive target = comparisonTarget(field, fieldType, clause.get("value"), op);
+                if (capture)
+                {
+                    requiredCaptures.add(field);
+                    captureConditions.add(comparison(field, op, target));
+                    continue;
+                }
                 conditions.add(comparison(field, op, target));
                 npcSelected |= field.equals("npc_id") && op.equals("eq") && target.getAsInt() > 0;
                 itemSelected |= field.equals("item_id") && op.equals("eq") && target.getAsInt() > 0;
@@ -173,6 +235,35 @@ final class EventConfig
                 nowPresent |= field.equals("count_after") && impliesPositive(op, target.getAsInt());
             }
             positiveTextMatch |= field.equals("text") && !op.equals("ne");
+        }
+        Wire.require(captured.containsAll(requiredCaptures), "Missing regex capture for filter");
+        conditions.addAll(captureConditions);
+        if (!stackConditions.isEmpty())
+        {
+            conditions.add(fields -> {
+                if (!fields.has("items"))
+                {
+                    return false;
+                }
+                JsonArray selected = new JsonArray();
+                for (JsonElement stack : fields.getAsJsonArray("items"))
+                {
+                    if (stackConditions.stream().allMatch(c -> c.test(stack.getAsJsonObject())))
+                    {
+                        if (type != ObservationType.ACTIVITY_LOOT)
+                        {
+                            return true;
+                        }
+                        selected.add(stack);
+                    }
+                }
+                if (selected.size() == 0)
+                {
+                    return false;
+                }
+                fields.add("items", selected);
+                return true;
+            });
         }
         Wire.require(type != ObservationType.GAME_MESSAGE || positiveTextMatch,
             "Each game-message rule needs a positive text filter");
@@ -192,7 +283,7 @@ final class EventConfig
         if (kind.equals("Webhook"))
         {
             Wire.keys(callback, Set.of("type", "url", "template"), Set.of());
-            URI callbackUrl = endpoint.apply(Wire.string(callback.get("url"), 2048));
+            URI callbackUrl = receiver(Wire.string(callback.get("url"), 2048), endpoint);
             Wire.require(uploadUrl.toASCIIString().equals(callbackUrl.toASCIIString()),
                 "Webhook URL must match the config upload URL");
             List<Projection> projections = new ArrayList<>();
@@ -390,7 +481,7 @@ final class EventConfig
             return null;
         }
         String text = WHITESPACE.matcher(MARKUP.matcher(message).replaceAll("")).replaceAll(" ").trim();
-        if (Wire.bytes(text).length > 512 || !ELIGIBLE_TEXT.matches(text))
+        if (Wire.bytes(text).length > 512 || text.isEmpty())
         {
             return null;
         }
@@ -402,12 +493,27 @@ final class EventConfig
 
     Match evaluate(ObservationType type, JsonObject fields)
     {
+        if (catalogVersion == 1 && type == ObservationType.GAME_MESSAGE
+            && !ELIGIBLE_TEXT.matches(fields.get("text").getAsString()))
+        {
+            return new Match(new JsonObject(), Set.of(), List.of());
+        }
         JsonObject outputs = new JsonObject();
         Set<EvidenceAction> actions = EnumSet.noneOf(EvidenceAction.class);
         List<AggregateContribution> aggregates = new ArrayList<>();
         for (Rule rule : rules.getOrDefault(type, List.of()))
         {
-            JsonObject ruleFields = type == ObservationType.GAME_MESSAGE ? fields.deepCopy() : fields;
+            JsonObject ruleFields;
+            if (type == ObservationType.GAME_MESSAGE || type == ObservationType.ACTIVITY_LOOT)
+            {
+                // Captures and stack selection replace top-level fields only.
+                ruleFields = new JsonObject();
+                fields.entrySet().forEach(entry -> ruleFields.add(entry.getKey(), entry.getValue()));
+            }
+            else
+            {
+                ruleFields = fields;
+            }
             if (rule.conditions.stream().allMatch(condition -> condition.test(ruleFields)))
             {
                 if (rule.aggregate == null)

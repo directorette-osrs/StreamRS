@@ -21,12 +21,28 @@ import net.runelite.api.events.ActorDeath;
 import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.StatChanged;
+import net.runelite.api.events.VarbitChanged;
 import net.runelite.client.events.NpcLootReceived;
 import net.runelite.client.events.ServerNpcLoot;
 import net.runelite.client.game.ItemStack;
+import net.runelite.client.plugins.loottracker.LootReceived;
+import net.runelite.http.api.loottracker.LootRecordType;
 
 final class RuneLiteObservations
 {
+    // Only publish reviewed EVENT labels. Other plugins can also supply loot names.
+    private static final Map<String, String> ACTIVITIES = Map.of(
+        "Barrows", "barrows",
+        "Chambers of Xeric", "chambers_of_xeric",
+        "Theatre of Blood", "theatre_of_blood",
+        "Tombs of Amascut", "tombs_of_amascut",
+        "Lunar Chest", "moons_of_peril",
+        "Fortis Colosseum", "fortis_colosseum",
+        "Doom of Mokhaiotl", "doom_of_mokhaiotl",
+        "Guardians of the Rift", "guardians_of_the_rift",
+        "Reward pool (Tempoross)", "tempoross_reward_pool",
+        "Reward cart (Wintertodt)", "wintertodt_reward_cart");
+
     private final Client client;
     private final StreamSession session;
     private final StreamSession.ScreenshotSource screenshots;
@@ -201,6 +217,23 @@ final class RuneLiteObservations
         return items;
     }
 
+    void onVarbitChanged(VarbitChanged event)
+    {
+        long value = event.getLongValue();
+        // A derived varbit update must never double as a raw VarPlayer update.
+        boolean varbit = event.getVarbitId() >= 0;
+        int id = varbit ? event.getVarbitId() : event.getVarpId();
+        ObservationType type = varbit ? ObservationType.VARBIT_CHANGED : ObservationType.VARPLAYER_CHANGED;
+        if (id < 0 || value < Integer.MIN_VALUE || value > Integer.MAX_VALUE || !wants(type))
+        {
+            return;
+        }
+        JsonObject fields = new JsonObject();
+        fields.addProperty(varbit ? "varbit_id" : "varplayer_id", id);
+        fields.addProperty("value", (int) value);
+        session.observe(sourceAccount, type, fields);
+    }
+
     void onStatChanged(StatChanged event)
     {
         if (!wants(ObservationType.SKILL_XP))
@@ -265,12 +298,36 @@ final class RuneLiteObservations
         observeLoot(ObservationType.SERVER_NPC_LOOT, () -> event.getComposition().getId(), event.getItems());
     }
 
+    void onLootReceived(LootReceived event)
+    {
+        if (event.getType() != LootRecordType.EVENT || event.getName() == null
+            || !wants(ObservationType.ACTIVITY_LOOT))
+        {
+            return;
+        }
+        String source = ACTIVITIES.get(event.getName());
+        if (source != null)
+        {
+            JsonObject fields = new JsonObject();
+            fields.addProperty("source", source);
+            observeStacks(ObservationType.ACTIVITY_LOOT, fields, event.getItems());
+        }
+    }
+
     private void observeLoot(ObservationType type, IntSupplier npcId, Collection<ItemStack> stacks)
     {
-        if (wants(type) && !stacks.isEmpty() && stacks.size() <= ObservationType.MAX_LOOT_STACKS)
+        if (wants(type))
         {
             JsonObject fields = new JsonObject();
             fields.addProperty("npc_id", npcId.getAsInt());
+            observeStacks(type, fields, stacks);
+        }
+    }
+
+    private void observeStacks(ObservationType type, JsonObject fields, Collection<ItemStack> stacks)
+    {
+        if (stacks != null && !stacks.isEmpty() && stacks.size() <= ObservationType.MAX_LOOT_STACKS)
+        {
             JsonArray items = new JsonArray();
             stacks.forEach(item -> items.add(ObservationType.stack(item.getId(), item.getQuantity())));
             fields.add("items", items);

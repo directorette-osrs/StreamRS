@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 2,
+  "eventId": "demo",
+  "configNonce": "varbit-1",
+  "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+  "offeredCategories": ["varbits"],
+  "rules": [
+    {
+      "id": "diagnostic.thick-skin",
+      "event": "varbit_changed",
+      "where": [{"field": "varbit_id", "op": "eq", "value": 4104}],
+      "output": [
+        {"field": "varbit_id", "path": ["varbit_id"]},
+        {"field": "value", "path": ["value"]}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 2,
+  "eventId": "demo",
+  "configNonce": "barrows-1",
+  "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+  "offeredCategories": ["activity_loot"],
+  "rules": [
+    {
+      "id": "diagnostic.barrows",
+      "event": "activity_loot",
+      "where": [{"field": "source", "op": "eq", "value": "barrows"}],
+      "output": [{"field": "source", "path": ["source"]}]
+    },
+    {
+      "id": "ahrim",
+      "event": "activity_loot",
+      "where": [
+        {"field": "source", "op": "eq", "value": "barrows"},
+        {"field": "item_id", "op": "in", "value": [4708, 4710, 4712, 4714]},
+        {"field": "quantity", "op": "gte", "value": 1}
+      ],
+      "output": [
+        {"field": "source", "path": ["source"]},
+        {"field": "items", "path": ["items"]}
+      ]
+    }
+  ]
+}

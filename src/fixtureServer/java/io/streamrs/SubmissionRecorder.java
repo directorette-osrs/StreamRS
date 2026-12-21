@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -19,7 +20,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableSet;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -36,6 +39,10 @@ final class SubmissionRecorder
     private final Path screenshotDirectory;
     private final Map<List<String>, JsonObject> received = new HashMap<>();
     private final Set<List<String>> completedTiles = new HashSet<>();
+    private static final Pattern PAIR = Pattern.compile("pair[.]([1-9][0-9]{0,3})[.]([a-zA-Z0-9_-]+)[.]([ab])"
+        + "(?:[.]([0-9]{1,8})[.]([0-9]{1,8})[.](hit|death))?");
+    private final CombatPairs combatPairs = new CombatPairs();
+    private final Map<List<String>, NavigableSet<Instant>> pairTimes = new HashMap<>();
     private int processedObservations;
 
     SubmissionRecorder(Path screenshotDirectory)
@@ -144,6 +151,34 @@ final class SubmissionRecorder
                     require(rules != null, "Missing matching rule IDs");
                     rules.forEach(rule -> require(rule.isJsonPrimitive() && rule.getAsJsonPrimitive().isString(),
                         "Invalid matching rule ID"));
+                    Set<String> pairTiles = new HashSet<>();
+                    for (JsonElement rule : rules)
+                    {
+                        var pair = PAIR.matcher(rule.getAsString());
+                        if (pair.matches())
+                        {
+                            require(pairTiles.add(pair.group(2)), "One observation cannot count for both halves of a pair");
+                            string(message, "matchedConfigNonce");
+                            if (pair.group(4) != null)
+                            {
+                                string(message, "sessionId");
+                                String type = string(message, "eventType");
+                                require(type.equals(pair.group(6).equals("hit") ? "npc_hit" : "actor_death"),
+                                    "Unexpected combat event");
+                                require(message.has("outputs") && message.getAsJsonObject("outputs").has(rule.getAsString()),
+                                    "Missing combat output");
+                                JsonObject fields = message.getAsJsonObject("outputs").getAsJsonObject(rule.getAsString());
+                                require(integer(fields, "npc_id", 1) == Integer.parseInt(pair.group(5)), "Unexpected NPC");
+                                integer(fields, "npc_index", 0);
+                                integer(fields, "world", 1);
+                                integer(fields, "tick", 0);
+                                if (type.equals("npc_hit"))
+                                {
+                                    integer(fields, "amount", 1);
+                                }
+                            }
+                        }
+                    }
                 }
                 if (message.has("evidence"))
                 {
@@ -285,6 +320,31 @@ final class SubmissionRecorder
                 for (JsonElement rule : message.getAsJsonArray("matchingRuleIds"))
                 {
                     String tile = rule.getAsString();
+                    if (tile.startsWith("diagnostic."))
+                    {
+                        System.out.println("StreamRS " + tile + " " + message.get("outputs"));
+                        continue;
+                    }
+                    var pair = PAIR.matcher(tile);
+                    if (pair.matches())
+                    {
+                        tile = pair.group(2);
+                        String nonce = string(message, "matchedConfigNonce");
+                        if (completedTiles.contains(List.of(event, participant, tile)))
+                        {
+                            continue;
+                        }
+                        Instant observed = Instant.parse(string(message, "createdAt"));
+                        if (pair.group(4) != null)
+                        {
+                            observed = combatPairs.observe(event, participant, nonce, pair, message, observed);
+                        }
+                        if (observed == null || !matchesPair(List.of(event, participant, nonce, tile, pair.group(1)),
+                                pair.group(3), Duration.ofSeconds(Long.parseLong(pair.group(1))), observed))
+                        {
+                            continue;
+                        }
+                    }
                     if (completedTiles.add(List.of(event, participant, tile)))
                     {
                         completions.add(tile);
@@ -305,6 +365,30 @@ final class SubmissionRecorder
         acknowledgment.add("submissionId", envelope.get("submissionId"));
         acknowledgment.add("receipts", receipts);
         return acknowledgment;
+    }
+
+    // Use observation time so batching, retries and out-of-order POSTs do not change the result.
+    private boolean matchesPair(List<String> scope, String side, Duration window, Instant time)
+    {
+        List<String> own = new ArrayList<>(scope);
+        own.add(side);
+        List<String> opposite = new ArrayList<>(scope);
+        opposite.add(side.equals("a") ? "b" : "a");
+        NavigableSet<Instant> other = pairTimes.get(opposite);
+        if (other != null)
+        {
+            Instant before = other.floor(time);
+            Instant after = other.ceiling(time);
+            if ((before != null && Duration.between(before, time).compareTo(window) <= 0)
+                || (after != null && Duration.between(time, after).compareTo(window) <= 0))
+            {
+                pairTimes.remove(own);
+                pairTimes.remove(opposite);
+                return true;
+            }
+        }
+        pairTimes.computeIfAbsent(own, ignored -> new TreeSet<>()).add(time);
+        return false;
     }
 
     synchronized int processedObservations()

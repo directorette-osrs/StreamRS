@@ -4,6 +4,10 @@
 
 StreamRS **0.3.0-rc.1** uses wire version **1** and catalog version **1**. The [config reference](07-rc-config-reference.md) lists the supported event profiles, fields, predicates, and evidence eligibility for this build.
 
+## Delivery transports
+
+[Config schema 2](live.md) selects a WebSocket receiver. It uses the same schema 1 submission, receipt and permission streams as POST. A config offer can also arrive between batches.
+
 ## Roles and HTTP exchanges
 
 A consumer can be any application that speaks this protocol. A config publisher chooses catalog events, predicates, reporting callbacks, and eligible evidence. A receiver at the player-approved webhook URL accepts submissions and returns message acknowledgments. The consumer owns debouncing, gameplay correlation, scoring, participant enrollment, retention, and forwarding. StreamRS observations describe the signals the client received from RuneLite.
@@ -59,8 +63,8 @@ An aggregate-only rule contributes before observation admission. It emits one su
 | `permission_snapshot` | Initial permission state for all disclosed categories or a full resync after scope expansion or reapproval. |
 | `permission_change` | One changed category and its new allowed or blocked state. `permissionSeq` increases across snapshots and changes for the binding and survives restarts. |
 | `gap_report` | Nonnegative counts of dropped observations and omitted evidence. `aggregateSummariesDropped` appears when one or more summaries were dropped. |
-| `heartbeat` | The plugin version and the config nonce active when the heartbeat was created. |
-| `config_receipt` | The outcome of a replacement carried by a current submission response. See [config activation receipts](#config-activation-receipts). |
+| `heartbeat` | The plugin version and the config nonce active when the heartbeat was created. Includes boolean `lootTrackerActive` only for requested and authorized `activity_loot`. False signals incomplete coverage. Absence gives no coverage information. |
+| `config_receipt` | The outcome of a replacement in a current submission response or a WebSocket offer. See [config activation receipts](#config-activation-receipts). |
 
 All messages have a stable `id` and original UTC `createdAt`. Observations and aggregate summaries include the permission revision in effect at admission in `permissionSeq`. The receiver should apply at least that revision before processing either kind. A permission change can revoke a category whose older observations or summaries already reached the receiver. Retention and handling of accepted data are consumer policy. Keep rule revisions available by event ID and nonce for the replay period. For combat correlations, use explicitly projected fields alongside the observation's session and sequence fields. Parse integer counts and sums with sufficient precision for the application.
 
@@ -178,9 +182,9 @@ Reject config snapshots containing unknown structure, duplicate JSON keys, unkno
 | Limit | RC maximum |
 | --- | --- |
 | Config and response | 64 KiB config and 128 KiB response after decompression. Config JSON nesting up to 16. |
-| Rule count and clauses | 16 rules per config and 8 clauses per rule. |
+| Rule count and clauses | 64 rules per config, 16 per event type and 8 clauses per rule. The client checks the per-event limit across all callback types. |
 | Text and pattern | 2,048 UTF-8 bytes of source message, 512 after normalization, 256 per regex or string operand and 4,096 compiled RE2/J instructions. |
-| Projection | 16 requested fields per rule, 4 path segments of at most 32 characters each, 2 KiB of serialized projection per rule, 8 KiB for the complete observation `outputs` object. Validate a conservative worst-case per event type from allowed field sizes and path overhead. |
+| Projection | 16 requested fields per rule and 4 path segments of at most 32 characters each. There is no separate byte limit on a rule's projection or the complete observation `outputs` object. |
 | Submission | 64 messages and 4 MiB serialized body. Up to two PNGs per submission and one per observation. Each PNG may be up to 4 MiB minus 16 KiB (4,177,920 bytes). |
 | Sidebar status | 200 Unicode code points and 800 UTF-8 bytes of plain text. The client ignores blank status and status containing control or format characters. |
 
@@ -189,7 +193,7 @@ The following Draft 2020-12 schema checks wire shapes. Use the definitions for f
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "StreamRS 0.3.0-rc.1 wire objects",
+  "title": "StreamRS 0.3.0-rc.3 HTTP wire objects",
   "oneOf": [
     {"$ref": "#/$defs/config"},
     {"$ref": "#/$defs/submission"},
@@ -206,13 +210,14 @@ The following Draft 2020-12 schema checks wire shapes. Use the definitions for f
     "positive": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
     "count": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
     "category": {
-      "enum": ["game_messages", "loot", "combat", "xp", "location",
-               "equipment", "inventory", "screenshots"]
+      "enum": ["game_messages", "loot", "activity_loot", "combat", "xp", "location",
+               "equipment", "inventory", "varbits", "varplayers", "screenshots"]
     },
     "action": {"enum": ["screenshot", "equipment", "inventory", "watermark"]},
     "event": {
-      "enum": ["game_message", "npc_ground_loot", "server_npc_loot", "npc_hit", "actor_death",
-               "skill_xp", "region_transition", "equipment_changed", "inventory_changed"]
+      "enum": ["game_message", "npc_ground_loot", "server_npc_loot", "activity_loot", "npc_hit", "actor_death",
+               "skill_xp", "region_transition", "equipment_changed", "inventory_changed", "varbit_changed",
+               "varplayer_changed"]
     },
     "categories": {
       "type": "object",
@@ -225,9 +230,10 @@ The following Draft 2020-12 schema checks wire shapes. Use the definitions for f
       "required": ["field", "op", "value"],
       "properties": {
         "field": {"$ref": "#/$defs/field"},
-        "op": {"enum": ["eq", "ne", "ieq", "lt", "lte", "gt", "gte", "matches"]},
+        "op": {"enum": ["eq", "ne", "ieq", "lt", "lte", "gt", "gte", "matches", "in"]},
         "value": {"oneOf": [{"type": "string", "maxLength": 256}, {"$ref": "#/$defs/integer"},
-                            {"type": "boolean"}]},
+                            {"type": "boolean"}, {"type": "array", "minItems": 1, "maxItems": 64,
+                              "items": {"type": "integer", "minimum": 1, "maximum": 2147483647}}]},
         "captures": {
           "type": "object",
           "minProperties": 1,
@@ -240,9 +246,15 @@ The following Draft 2020-12 schema checks wire shapes. Use the definitions for f
         {
           "if": {"properties": {"op": {"const": "matches"}}},
           "then": {"properties": {
-            "field": {"const": "text"}, "value": {"type": "string", "minLength": 1}
+            "field": {"enum": ["text", "source", "skill", "message_type", "item_kind"]},
+            "value": {"type": "string", "minLength": 1}
           }},
           "else": {"not": {"required": ["captures"]}}
+        },
+        {
+          "if": {"properties": {"op": {"const": "in"}}},
+          "then": {"properties": {"field": {"const": "item_id"}, "value": {"type": "array"}}},
+          "else": {"properties": {"value": {"not": {"type": "array"}}}}
         },
         {
           "if": {"properties": {"op": {"enum": ["lt", "lte", "gt", "gte"]}}},
@@ -348,7 +360,7 @@ The following Draft 2020-12 schema checks wire shapes. Use the definitions for f
                    "configNonce", "offeredCategories", "rules"],
       "properties": {
         "schemaVersion": {"$ref": "#/$defs/version"},
-        "catalogVersion": {"$ref": "#/$defs/version"},
+        "catalogVersion": {"enum": [1, 2]},
         "eventId": {"$ref": "#/$defs/token"},
         "uploadUrl": {"$ref": "#/$defs/endpoint"},
         "configNonce": {"$ref": "#/$defs/token"},
@@ -356,7 +368,7 @@ The following Draft 2020-12 schema checks wire shapes. Use the definitions for f
           "type": "array", "minItems": 1, "uniqueItems": true,
           "items": {"$ref": "#/$defs/category"}
         },
-        "rules": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/rule"}}
+        "rules": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/rule"}}
       },
       "additionalProperties": false
     },
@@ -537,6 +549,7 @@ The following Draft 2020-12 schema checks wire shapes. Use the definitions for f
           "properties": {
             "kind": {"const": "heartbeat"},
             "pluginVersion": {"type": "string", "minLength": 1, "maxLength": 64},
+            "lootTrackerActive": {"type": "boolean"},
             "configNonce": {"$ref": "#/$defs/token"}
           }
         }

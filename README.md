@@ -2,6 +2,22 @@
 
 StreamRS is a read-only, remotely configurable filter for RuneLite gameplay events. The server selects supported events, predicates, and reporting callbacks. A rule can send a matching observation, request eligible evidence, or report a windowed summary. The plugin uses the webhook URL the player approves. The server handles debouncing, correlation, scoring, and onward notifications. [Roadmap](RUNELITE-ROADMAP.md) · [Config reference](design/07-rc-config-reference.md) · [Consumer contract](design/03-consumer-integration-contract.md)
 
+## Live WebSocket events
+
+Keep the initial HTTPS event URL. To opt in, serve a schema 2 config with an approved `wss://` upload URL. [Protocol, loopback example and 149-client measurements](design/live.md). Existing schema 1 receivers continue using POST.
+
+## Create and check rules offline
+
+Use [`$config-creator`](skills/config-creator/SKILL.md) to translate a gameplay goal into a StreamRS config. For example, ask “Use $config-creator to count willow cuts per minute over WSS and check that oak messages don't count.” The [worked config](skills/config-creator/assets/example.json) uses a placeholder receiver.
+
+With JDK 11 and the local Gradle and RuneLite caches, run this in one PowerShell terminal from the repository root.
+
+```powershell
+.\gradlew.bat --offline --quiet --console=plain "-PruneliteCache=$HOME\.runelite\repository2" checkConfig "-PconfigFile=skills/config-creator/assets/example.json" "-PcasesFile=skills/config-creator/assets/cases.json"
+```
+
+Expect `StreamRS cases passed: 8`. Replace the paths to test your own files. Omit `-PcasesFile` to compile only. Add `-Ploopback` for a development fixture such as `fixtures/barrows.json`. The checker evaluates [synthetic inputs](skills/config-creator/references/checks.md#offline-checks) without starting RuneLite or contacting a receiver.
+
 ## Run the development client
 
 Use JDK 11. The build targets RuneLite **1.13.10**. Use `-PruneliteVersion=<version>` to select a different client version.
@@ -44,7 +60,35 @@ Launch RuneLite in a second terminal. Its StreamRS sidebar starts with the speci
     }
 ```
 
-The server rereads the file on each config request. Edit the file and choose **Refresh config** in the sidebar. Use a new `configNonce` when the contents change. To serve a different file or restart the server after a code change, press **Ctrl+C** in the server terminal and confirm with **Y** if prompted. Rerun the server command and refresh in RuneLite. If you use `-PfixturePort=8766`, match that port in both the config's `uploadUrl` and RuneLite's `-PfixtureUrl`. Watch the server terminal for POSTs and saved screenshot paths. RuneLite queues authorized uploads locally during a receiver outage within its delivery limits. Pass the same `-PfixtureState=<directory>` and `-PfixtureUrl` to replay that developer queue after restarting RuneLite. [Oak fixture](fixtures/oak.json) · [Bark fixture](fixtures/bark.json)
+By default, the fixture rereads the served JSON on each POST. When the submitted nonce differs from the file's `configNonce`, the acknowledgment includes the file as `replacementConfig`. A heartbeat works even when no gameplay rule fires. Use a new nonce for changed content. Watch for a `config_receipt` with outcome `active` and the new `activeConfigNonce`. Expanded scope can require player approval. The optional `-PfixtureResponse` switches to explicit response options and disables automatic offers. **Refresh config** fetches the file directly if needed.
+
+For a live swap, copy `fixtures/fishing-loot.json` to `build/live-config.json` and use `-PfixtureConfig=build/live-config.json` in the server command. Once the client reports `fishing-1`, run `Copy-Item .\fixtures\redwood.json .\build\live-config.json -Force` from the repository root in another PowerShell window. Leave both processes running. After the receipt for `redwood-1`, a 350 Firemaking XP gain reports `redwood-burn`. This checks XP only.
+
+To serve a different file or restart the server after a code change, press **Ctrl+C** in the server terminal and confirm with **Y** if prompted. Rerun the server command and wait for the next POST. If you use `-PfixturePort=8766`, match that port in both the config's `uploadUrl` and RuneLite's `-PfixtureUrl`. Watch the server terminal for POSTs and saved screenshot paths. RuneLite queues authorized uploads locally during a receiver outage within its delivery limits. Pass the same `-PfixtureState=<directory>` and `-PfixtureUrl` to replay that developer queue after restarting RuneLite. [Oak fixture](fixtures/oak.json) · [Bark fixture](fixtures/bark.json)
+
+### VarPlayer changes
+
+Serve [varplayer.json](fixtures/varplayer.json), log in and approve **VarPlayer changes**. With run energy available, toggle running on and off. Look for `StreamRS diagnostic.run` in the server terminal with `varplayer_id` 173 and `value` 1 then 0. To monitor another VarPlayer (varp), change the ID filter, rule ID and config nonce. Varbit sharing is independent.
+
+### Varbit changes
+
+Serve [varbit.json](fixtures/varbit.json), log in and approve **varbit changes**. Toggle Thick Skin on and off with prayer points available. Look for `StreamRS diagnostic.thick-skin` in the server terminal with `varbit_id` 4104 and `value` 1 then 0. To monitor another varbit, change the ID filter, rule ID and config nonce.
+
+### Barrows activity loot
+
+Serve [barrows.json](fixtures/barrows.json) using the two PowerShell terminals above. Enable RuneLite Loot Tracker, log in and approve **activity loot**. The sidebar shows Loot Tracker status. A Barrows reward callback prints `StreamRS diagnostic.barrows` with the source. If the chest includes Ahrim pieces, the same observation includes only those stacks under `ahrim`. Remove the diagnostic rule and change the nonce to send only qualifying chests. [Supported sources and limits](design/07-rc-config-reference.md#activity-loot)
+
+### Cow and calf within ten seconds
+
+Serve [cow-and-calf.json](fixtures/cow-and-calf.json) or copy it over the running fixture's live config. Wait for `cow-and-calf-1` to become active. The recorder prints `Player completed cow-and-calf` once per event and participant when RuneLite reports adult and calf ground loot within 10 seconds inclusive, in either order. The interval uses the observation timestamps. Loot can arrive later than the death animation. No pickup is needed.
+
+The fixture recognizes paired rule IDs `pair.<seconds>.<tile>.a` and `pair.<seconds>.<tile>.b` with a window of 1–9999 seconds and a tile name using letters, digits, hyphens or underscores. Use mutually exclusive rules. Each side must come from a different observation under the same event, participant and matched config nonce. The server keeps pending matches and completions in memory until restart. Other rule IDs still score individually.
+
+### Cow and calf with equipment checks
+
+Serve [cow-gear.json](fixtures/cow-gear.json) from the updated recorder. Approve local NPC combat, equipment changes (including full worn snapshots), and NPC loot. Keep the charged Eye of Ayak (31113) equipped until damage registers on the calf and the charged toxic blowpipe (12926) until damage registers on the adult. Either order works. The two death observations must be at most ten seconds apart.
+
+Rule IDs extend the pair format with `.<weaponId>.<npcId>.hit` and `.<weaponId>.<npcId>.death`. A local positive hit with the required item in slot 3 must match a targeted NPC death within one game tick and two seconds, in the same session, world, world view and NPC index. This estimates kill attribution. Gear swaps during projectile travel or another player finishing the same target can affect it. Full equipment is sent to the local recorder. The diagnostic loot rules send only NPC ID and never award completion. Compare hit, death and loot output to identify missing callbacks. A weapon value of -1 means no weapon was available in the snapshot.
 
 ## Release candidate verification
 
@@ -99,7 +143,11 @@ Run both loot checks with Loot Tracker disabled. Check that repeated matching ca
 
 ## Current catalog
 
-Catalog version 1 in the regular plugin exposes `game_messages` with the `game_message` event. The loopback development launch also enables the Alpha sources listed above and the Beta evidence combinations in the table below. The game-message adapter recognizes woodcutting log messages and Anima-infused bark awards from RuneLite's `GAMEMESSAGE` and `SPAM` sources. Each rule needs an `eq` or full-string RE2/J `matches` condition on normalized text. A rule can project `message_type` and bound captures of `quantity` (1–1,000,000) or `item_kind` (a compiled list of log kinds). Text is filter-only. Use an empty or omitted evidence list for a regular plugin config.
+Use `"schemaVersion": 1, "catalogVersion": 2` and a new nonce for HTTPS rules covering all eleven event types. See the [machine-readable HTTPS catalog](design/catalog-v2.json) and [Fishing and loot example](fixtures/fishing-loot.json). For remote use, replace the example's loopback upload URL with your approved HTTPS endpoint. Changing catalog versions requires separate sharing approval and clears the old delivery queue on approval. Version 1 retains the original Forestry restriction over HTTPS.
+
+For local testing, use `-PfixtureConfig=fixtures/fishing-loot.json` in the server command above. After login and the initial snapshot, wait a game tick and catch shrimp. A Fishing XP increase reports `fishing`. The exact success message can independently report `catch`. A ground loot notification with at least 10 coins in one stack reports `coins`. The kill-count pattern illustrates numeric captures using synthetic text.
+
+The following evidence combinations are available only in the loopback development launch. Omit evidence in HTTPS configs.
 
 | Loopback event | Evidence and required selectors |
 | --- | --- |

@@ -104,12 +104,15 @@ final class StreamRsPanel extends PluginPanel
                 : "Approval ends " + DATE.format(view.approval.expires) + ".";
         }
         String configStatus = view.status.isEmpty() && view.active != null ? "Event config loaded." : view.status;
-        String details = sharing + (view.name == null ? "\nLog in to approve an event." : "\nAccount " + view.name)
+        String details = sharing + view.connection + (view.name == null ? "\nLog in to approve an event." : "\nAccount " + view.name)
+            + (view.offered != null && view.offered.requests(ObservationType.ACTIVITY_LOOT)
+                ? session.isLootTrackerActive() ? "\nLoot Tracker active" : "\nLoot Tracker off. Activity loot unavailable." : "")
             + (configStatus.isEmpty() ? "" : "\n" + configStatus)
             + (view.configFailures == 0 ? "" : "\nConfig failures " + view.configFailures)
             + (view.admitted == 0 ? "" : "\nObservations admitted " + view.admitted)
             + (view.dropped == 0 ? "" : "\nObservations dropped " + view.dropped)
             + (view.aggregateSummariesDropped == 0 ? "" : "\nAggregate summaries dropped " + view.aggregateSummariesDropped)
+            + (view.gapsReported == 0 ? "" : "\nGap reports acknowledged " + view.gapsReported)
             + (view.screenshotsOmitted == 0 ? "" : "\nScreenshots omitted " + view.screenshotsOmitted)
             + (view.approval == null ? "" : "\nQueued messages " + view.queueDepth)
             + (view.queueDepth == 0 ? "" : " (oldest " + view.oldestSeconds + "s)")
@@ -152,8 +155,18 @@ final class StreamRsPanel extends PluginPanel
         JTextArea offer = plainText();
         offer.setColumns(38);
         offer.setRows(12);
-        StringBuilder description = new StringBuilder("Share with " + view.offered.uploadUrl + "\n\nEvent "
+        StringBuilder description = new StringBuilder("Share with " + view.offered.uploadUrl.toASCIIString() + "\n\nEvent "
             + view.offered.eventId + "\nRuneScape account " + view.name + "\n\n");
+        if (view.offered.catalogVersion == 2 && view.offered.categories.contains("game_messages"))
+        {
+            description.append("Rules can match any game or spam message. Match IDs, timing and numeric captures "
+                + "may reveal message content. Message text is never sent as a field.\n\n");
+        }
+        if (view.offered.categories.contains(ObservationType.ACTIVITY_LOOT.category))
+        {
+            description.append("Activity loot shares reward sources and item stacks. When requested and allowed, "
+                + "check-ins also report whether Loot Tracker is active.\n\n");
+        }
         for (String category : view.offered.categories)
         {
             description.append(categoryLabel(category))
@@ -180,8 +193,8 @@ final class StreamRsPanel extends PluginPanel
         Map<String, JCheckBox> choices = new LinkedHashMap<>();
         for (String category : view.offered.categories)
         {
-            boolean previouslyOffered = view.approval != null && view.approval.permissions.containsKey(category);
-            boolean allow = previouslyOffered ? view.approval.allows(category) : category.equals("game_messages");
+            boolean previouslyOffered = view.approval != null && view.active.catalogVersion == view.offered.catalogVersion && view.approval.permissions.containsKey(category);
+            boolean allow = previouslyOffered ? view.approval.allows(category) : view.offered.catalogVersion == 1 && category.equals("game_messages");
             JCheckBox choice = new JCheckBox("Allow " + categoryLabel(category), allow);
             choices.put(category, choice);
             form.add(choice);
@@ -250,9 +263,12 @@ final class StreamRsPanel extends PluginPanel
         {
             case "game_messages": return "game messages";
             case "loot": return "NPC loot";
+            case "activity_loot": return "activity loot";
             case "combat": return "local NPC combat";
             case "xp": return "skill XP";
             case "location": return "region changes";
+            case "varbits": return "varbit changes";
+            case "varplayers": return "VarPlayer changes";
             case "equipment": return "equipment changes";
             case "inventory": return "backpack changes";
             case ObservationType.SCREENSHOTS: return "screenshots";

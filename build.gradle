@@ -108,3 +108,32 @@ tasks.register('run', JavaExec) {
         }
     }
 }
+
+tasks.register('checkConfig', JavaExec) {
+    group = 'verification'
+    description = 'Compile a StreamRS config and optionally replay synthetic observations offline.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.streamrs.ConfigCheck'
+    doFirst {
+        if (!project.hasProperty('configFile')) {
+            throw new GradleException('Provide -PconfigFile=path/to/config.json')
+        }
+        args project.hasProperty('loopback') ? 'loopback' : 'production', file(project.property('configFile')).absolutePath
+        if (project.hasProperty('casesFile')) {
+            args file(project.property('casesFile')).absolutePath
+        }
+    }
+}
+
+tasks.register('liveCheck', JavaExec) {
+    group = 'verification'
+    description = 'Exercise the TLS loopback receiver and compare 149 concurrent sessions.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.streamrs.LiveCheck'
+    systemProperty 'javax.net.ssl.trustStore', file('build/ws-trust.p12').absolutePath
+    systemProperty 'javax.net.ssl.trustStorePassword', 'changeit'
+    if (project.hasProperty('functionalOnly')) {
+        args 'functional'
+    }
+    environment 'PYTHONPATH', file('build/ws-python').absolutePath
+}

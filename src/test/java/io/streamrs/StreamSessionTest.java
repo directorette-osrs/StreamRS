@@ -60,13 +60,16 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.StatChanged;
+import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetInfo;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.NpcLootReceived;
 import net.runelite.client.events.ServerNpcLoot;
 import net.runelite.client.game.ItemStack;
+import net.runelite.client.plugins.loottracker.LootReceived;
 import net.runelite.client.ui.DrawManager;
+import net.runelite.http.api.loottracker.LootRecordType;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -795,7 +798,21 @@ public class StreamSessionTest
     public void smokeFixtureFiltersEachRuneLiteSourceAndStreamsOnlyRequestedFields() throws Exception
     {
         startFixtureSession();
-        load(smokeConfig(), FIXTURE_CONFIG, SMOKE_NONCE);
+        replayCatalog(smokeConfig(), FIXTURE_CONFIG);
+    }
+
+    @Test
+    public void remoteV2ReplaysEverySource() throws Exception
+    {
+        JsonObject config = Wire.object(Wire.bytes(smokeConfig()));
+        config.addProperty("catalogVersion", 2);
+        config.addProperty("uploadUrl", UPLOAD);
+        replayCatalog(config.toString(), CONFIG);
+    }
+
+    private void replayCatalog(String config, String url) throws Exception
+    {
+        load(config, url, SMOKE_NONCE);
         approve();
         flush();
         assertEquals(7, take().envelope.getAsJsonArray("messages").get(0).getAsJsonObject()
@@ -928,7 +945,7 @@ public class StreamSessionTest
         assertEquals(1, blocked.size());
         assertEquals("permission_change", kind(blocked, 0));
 
-        JsonObject replacement = Wire.object(Wire.bytes(smokeConfig()));
+        JsonObject replacement = Wire.object(Wire.bytes(config));
         replacement.addProperty("configNonce", "ground-loot-only");
         JsonArray groundOnly = new JsonArray();
         for (var entry : replacement.getAsJsonArray("rules"))
@@ -943,7 +960,7 @@ public class StreamSessionTest
             }
         }
         replacement.add("rules", groundOnly);
-        load(replacement.toString(), FIXTURE_CONFIG, "ground-loot-only");
+        load(replacement.toString(), url, "ground-loot-only");
         session.setPermission(session.view(), "loot", true);
         adapter.onNpcLootReceived(new NpcLootReceived(unrelated, List.of(new ItemStack(995, 6))));
         adapter.onServerNpcLoot(new ServerNpcLoot(lootSource, List.of(new ItemStack(995, 8))));
@@ -1254,6 +1271,391 @@ public class StreamSessionTest
     }
 
     @Test
+    public void cowAndCalfNeedBothKindsWithinTenSecondsAcrossPosts() throws Exception
+    {
+        startFixtureSession();
+        load(Files.readString(Path.of("fixtures", "cow-and-calf.json")), FIXTURE_CONFIG, "cow-and-calf-1");
+        approve();
+        flush();
+        take();
+        reportCowLoot(2790);
+        reportCowLoot(2793);
+        flush();
+        assertEquals(2, take().envelope.getAsJsonArray("messages").size());
+        assertNull(announcements.poll());
+        time.advance(Duration.ofSeconds(4).plusNanos(1));
+        reportCowLoot(2792);
+        reportCowLoot(2794);
+        flush();
+        take();
+        assertNull(announcements.poll());
+        time.advance(Duration.ofSeconds(4));
+        reportCowLoot(2791);
+        flush();
+        take();
+        assertEquals("Player completed cow-and-calf", announcements.poll());
+        reportCowLoot(2792);
+        flush();
+        take();
+        assertNull(announcements.poll());
+    }
+
+    @Test
+    public void adultThenCalfInOnePostCompletesOnce() throws Exception
+    {
+        startFixtureSession();
+        load(Files.readString(Path.of("fixtures", "cow-and-calf.json")), FIXTURE_CONFIG, "cow-and-calf-1");
+        approve();
+        flush();
+        take();
+        reportCowLoot(2789);
+        reportCowLoot(2796);
+        reportCowLoot(2795);
+        time.advance(Duration.ofSeconds(2));
+        reportCowLoot(2794);
+        flush();
+        assertEquals(2, take().envelope.getAsJsonArray("messages").size());
+        assertEquals("Player completed cow-and-calf", announcements.poll());
+        assertNull(announcements.poll());
+    }
+
+    private void reportCowLoot(int npcId)
+    {
+        JsonObject fields = new JsonObject();
+        fields.addProperty("npc_id", npcId);
+        session.observe(42L, ObservationType.NPC_GROUND_LOOT, fields);
+    }
+
+    @Test
+    public void heartbeatSwitchesFishingToRedwoodWithoutAnotherGet() throws Exception
+    {
+        session.suspend();
+        Path live = directory.resolve("live.json");
+        try (ConfigStub stub = new ConfigStub(live, 0, directory.resolve("screenshots")))
+        {
+            String receiver = stub.url().resolve("/recorded-submissions").toString();
+            Files.writeString(live, Files.readString(Path.of("fixtures", "fishing-loot.json"))
+                .replace(FIXTURE_UPLOAD, receiver));
+            LocalState state = new LocalState(directory);
+            state.setEventUrl(stub.url().toString());
+            List<String> requests = new java.util.concurrent.CopyOnWriteArrayList<>();
+            OkHttpClient client = StreamSession.httpClient(new OkHttpClient.Builder())
+                .dispatcher(http.dispatcher()).addInterceptor(chain -> {
+                    requests.add(chain.request().method());
+                    return chain.proceed(chain.request());
+                }).build();
+            session = new StreamSession(state, client, time, time.nanoseconds::get,
+                FixtureEndpoint::parse, true, stub.url(), ignored -> {});
+            session.start();
+            session.setAccount(42L, "First player");
+            await(() -> session.view().approval != null);
+            flush();
+            await(() -> session.view().queueDepth == 0);
+            assertEquals("fishing-1", session.view().active.nonce);
+            Files.writeString(live, Files.readString(Path.of("fixtures", "redwood.json"))
+                .replace(FIXTURE_UPLOAD, receiver));
+            time.advance(Duration.ofMinutes(1));
+            session.pump();
+            flush();
+            await(() -> session.view().active.nonce.equals("redwood-1"));
+            assertNotNull(session.view().approval);
+            assertEquals(1, session.view().queueDepth);
+            flush();
+            await(() -> session.view().queueDepth == 0);
+            assertEquals(List.of("GET", "POST", "POST", "POST"), requests);
+        }
+    }
+
+    @Test
+    public void refreshFishingToRedwoodKeepsApprovalAndReplacesRules() throws Exception
+    {
+        startFixtureSession();
+        load(Files.readString(Path.of("fixtures", "fishing-loot.json")), FIXTURE_CONFIG, "fishing-1");
+        approve();
+        flush();
+        take();
+        load(Files.readString(Path.of("fixtures", "redwood.json")), FIXTURE_CONFIG, "redwood-1");
+        JsonObject xp = new JsonObject();
+        xp.addProperty("skill", "FISHING");
+        xp.addProperty("xp_delta", 350);
+        session.observe(42L, ObservationType.SKILL_XP, xp);
+        xp.addProperty("skill", "FIREMAKING");
+        xp.addProperty("xp_delta", 349);
+        session.observe(42L, ObservationType.SKILL_XP, xp);
+        xp.addProperty("xp_delta", 350);
+        session.observe(42L, ObservationType.SKILL_XP, xp);
+        flush();
+        JsonArray messages = take().envelope.getAsJsonArray("messages");
+        assertEquals(1, messages.size());
+        assertEquals(350, output(messages, 0, "redwood-burn").get("xp_delta").getAsInt());
+    }
+
+    private EventBus variableEvents() throws Exception
+    {
+        Client client = mock(Client.class, (proxy, method, args) -> {
+            switch (method.getName())
+            {
+                case "getAccountHash": return 42L;
+                case "getGameState": return GameState.LOGGED_IN;
+                case "getWorld": return 301;
+                default: throw new AssertionError(method);
+            }
+        });
+        StreamRsPlugin plugin = new StreamRsPlugin();
+        setPluginField(plugin, "client", client);
+        setPluginField(plugin, "world", 301);
+        setPluginField(plugin, "observations", new RuneLiteObservations(client, session));
+        setPluginField(plugin, "enabled", true);
+        EventBus events = new EventBus(error -> { throw new AssertionError(error); });
+        events.register(plugin);
+        return events;
+    }
+
+    @Test
+    public void varplayersReportOnlyApprovedMatchingRawChanges() throws Exception
+    {
+        String json = Files.readString(Path.of("fixtures", "varplayer.json")).replace(FIXTURE_UPLOAD, UPLOAD);
+        load(json, CONFIG, "varplayer-1");
+        EventBus events = variableEvents();
+        VarbitChanged change = new VarbitChanged();
+        change.setVarpId(173);
+        change.setLongValue(1);
+        events.post(change);
+        flush();
+        assertNoPost();
+        approve();
+        flush();
+        take();
+
+        change.setVarbitId(173);
+        events.post(change);
+        change.setVarbitId(-1);
+        change.setVarpId(174);
+        events.post(change);
+        change.setVarpId(173);
+        change.setLongValue(1L << 32);
+        events.post(change);
+        change.setLongValue(Integer.MIN_VALUE);
+        events.post(change);
+        change.setLongValue(0);
+        events.post(change);
+        flush();
+        JsonArray sent = take().envelope.getAsJsonArray("messages");
+        assertEquals(2, sent.size());
+        assertEquals("varplayer_changed", sent.get(0).getAsJsonObject().get("eventType").getAsString());
+        assertEquals(173, output(sent, 0, "diagnostic.run").get("varplayer_id").getAsInt());
+        assertEquals(Integer.MIN_VALUE, output(sent, 0, "diagnostic.run").get("value").getAsInt());
+        assertEquals(0, output(sent, 1, "diagnostic.run").get("value").getAsInt());
+    }
+
+    @Test
+    public void varbitsReportOnlyApprovedMatchingChanges() throws Exception
+    {
+        String json = Files.readString(Path.of("fixtures", "varbit.json")).replace(FIXTURE_UPLOAD, UPLOAD);
+        load(json, CONFIG, "varbit-1");
+        EventBus events = variableEvents();
+        VarbitChanged change = new VarbitChanged();
+        change.setVarbitId(4104);
+        change.setLongValue(1);
+        events.post(change);
+        flush();
+        assertNoPost();
+        approve();
+        flush();
+        take();
+        VarbitChanged varp = new VarbitChanged();
+        varp.setVarpId(4104);
+        events.post(varp);
+        change.setVarbitId(4103);
+        events.post(change);
+        change.setVarbitId(4104);
+        change.setLongValue(1L << 32);
+        events.post(change);
+        change.setLongValue(1);
+        events.post(change);
+        change.setLongValue(0);
+        events.post(change);
+        flush();
+        JsonArray sent = take().envelope.getAsJsonArray("messages");
+        assertEquals(2, sent.size());
+        assertEquals("varbit_changed", sent.get(0).getAsJsonObject().get("eventType").getAsString());
+        assertEquals(4104, output(sent, 0, "diagnostic.thick-skin").get("varbit_id").getAsInt());
+        assertEquals(1, output(sent, 0, "diagnostic.thick-skin").get("value").getAsInt());
+        assertEquals(0, output(sent, 1, "diagnostic.thick-skin").get("value").getAsInt());
+    }
+
+    @Test
+    public void activityLootUsesSeparateConsentAndProjectsEachRulesMatchingStacks() throws Exception
+    {
+        String json = Files.readString(Path.of("fixtures", "barrows.json")).replace(FIXTURE_UPLOAD, UPLOAD);
+        JsonObject config = Wire.object(Wire.bytes(json));
+        JsonArray rules = config.getAsJsonArray("rules");
+        // Exercise only item-qualified rules, without the fixture's source-only diagnostic.
+        rules.remove(0);
+        JsonObject coins = rules.get(0).getAsJsonObject().deepCopy();
+        coins.addProperty("id", "coins");
+        JsonArray where = coins.getAsJsonArray("where");
+        JsonArray ids = new JsonArray();
+        ids.add(995);
+        where.get(1).getAsJsonObject().add("value", ids);
+        where.get(2).getAsJsonObject().addProperty("value", 10);
+        rules.add(coins);
+        load(config.toString(), CONFIG, "barrows-1");
+        Client client = mock(Client.class, (proxy, method, args) -> {
+            switch (method.getName())
+            {
+                case "getAccountHash": return 42L;
+                case "getGameState": return GameState.LOGGED_IN;
+                case "getWorld": return 301;
+                default: throw new AssertionError(method);
+            }
+        });
+        StreamRsPlugin plugin = new StreamRsPlugin();
+        setPluginField(plugin, "observations", new RuneLiteObservations(client, session));
+        setPluginField(plugin, "enabled", true);
+        EventBus events = new EventBus(error -> { throw new AssertionError(error); });
+        events.register(plugin);
+        List<ItemStack> items = List.of(new ItemStack(4708, 1), new ItemStack(995, 11),
+            new ItemStack(4710, 1), new ItemStack(526, 50));
+        LootReceived reward = new LootReceived("Barrows", -1, LootRecordType.EVENT, items, 1, "private");
+        events.post(reward);
+        flush();
+        assertNoPost();
+        approve();
+        flush();
+        take();
+        time.advance(Duration.ofMinutes(1));
+        session.pump();
+        flush();
+        assertFalse(messages(take(), "heartbeat").get(0).get("lootTrackerActive").getAsBoolean());
+        session.setLootTrackerActive(true);
+        for (LootRecordType type : LootRecordType.values())
+        {
+            if (type != LootRecordType.EVENT)
+            {
+                events.post(new LootReceived("Barrows", -1, type, items, 1, null));
+            }
+        }
+        events.post(new LootReceived("Lunar Chest", -1, LootRecordType.EVENT, items, 1, null));
+        events.post(new LootReceived("Barrows", -1, LootRecordType.EVENT,
+            List.of(new ItemStack(995, 1), new ItemStack(526, 50)), 1, null));
+        events.post(reward);
+        events.post(new LootReceived("Barrows", -1, LootRecordType.EVENT, items, 1, null));
+        flush();
+        JsonArray sent = take().envelope.getAsJsonArray("messages");
+        assertEquals(2, sent.size());
+        assertNotEquals(sent.get(0).getAsJsonObject().get("id"), sent.get(1).getAsJsonObject().get("id"));
+        for (int i = 0; i < 2; i++)
+        {
+            assertEquals("activity_loot", sent.get(i).getAsJsonObject().get("eventType").getAsString());
+            JsonObject ahrim = output(sent, i, "ahrim");
+            assertEquals("barrows", ahrim.get("source").getAsString());
+            JsonArray pieces = ahrim.getAsJsonArray("items");
+            assertEquals(2, pieces.size());
+            assertEquals(ObservationType.stack(4708, 1), pieces.get(0));
+            assertEquals(ObservationType.stack(4710, 1), pieces.get(1));
+            JsonArray money = output(sent, i, "coins").getAsJsonArray("items");
+            assertEquals(1, money.size());
+            assertEquals(ObservationType.stack(995, 11), money.get(0));
+        }
+        JsonObject all = Wire.object(Wire.bytes(json));
+        all.addProperty("configNonce", "activities-2");
+        JsonArray diagnostic = all.getAsJsonArray("rules");
+        diagnostic.remove(1);
+        JsonObject source = diagnostic.get(0).getAsJsonObject().getAsJsonArray("where").get(0).getAsJsonObject();
+        source.addProperty("op", "matches");
+        source.addProperty("value", ".*");
+        load(all.toString(), CONFIG, "activities-2");
+        events.post(new LootReceived("Unreviewed activity", -1, LootRecordType.EVENT, items, 1, null));
+        events.post(new LootReceived("Barrows", -1, LootRecordType.EVENT, List.of(), 1, null));
+        events.post(new LootReceived("Barrows", -1, LootRecordType.EVENT,
+            Collections.nCopies(33, items.get(0)), 1, null));
+        JsonArray sources = Wire.object(Files.readAllBytes(Path.of("design", "catalog-v2.json")))
+            .getAsJsonObject("events").getAsJsonObject("activity_loot").getAsJsonArray("sources");
+        for (String name : List.of("Barrows", "Chambers of Xeric", "Theatre of Blood", "Tombs of Amascut",
+            "Lunar Chest", "Fortis Colosseum", "Doom of Mokhaiotl", "Guardians of the Rift",
+            "Reward pool (Tempoross)", "Reward cart (Wintertodt)"))
+        {
+            events.post(new LootReceived(name, -1, LootRecordType.EVENT, items, 1, null));
+        }
+        flush();
+        JsonArray activities = take().envelope.getAsJsonArray("messages");
+        assertEquals(sources.size(), activities.size());
+        for (int i = 0; i < sources.size(); i++)
+        {
+            JsonObject projection = output(activities, i, "diagnostic.barrows");
+            assertEquals(1, projection.size());
+            assertEquals(sources.get(i), projection.get("source"));
+        }
+        session.setPermission(session.view(), "activity_loot", false);
+        flush();
+        take();
+        events.post(reward);
+        flush();
+        assertNoPost();
+    }
+
+    @Test
+    public void remoteFishingFiltersCapturesAndRequiresOneMatchingLootStack() throws Exception
+    {
+        String json = Files.readString(Path.of("fixtures", "fishing-loot.json")).replace(FIXTURE_UPLOAD, UPLOAD);
+        load(json, CONFIG, "fishing-1");
+        observe("SPAM", "You catch some shrimps.");
+        flush();
+        assertNoPost();
+        approve();
+        flush();
+        assertEquals(UPLOAD, take().url);
+        observe("PUBLICCHAT", "You catch some shrimps.");
+        observe("SPAM", "Your kill count is: 9.");
+        JsonObject loot = new JsonObject();
+        loot.addProperty("npc_id", 655);
+        JsonArray stacks = new JsonArray();
+        stacks.add(ObservationType.stack(995, 1));
+        stacks.add(ObservationType.stack(526, 20));
+        loot.add("items", stacks);
+        session.observe(42L, ObservationType.NPC_GROUND_LOOT, loot);
+        flush();
+        assertNoPost();
+        observe("GAMEMESSAGE", "You catch some <col=ffffff>shrimps</col>.");
+        observe("SPAM", "Your kill count is: 10.");
+        stacks.add(ObservationType.stack(995, 10));
+        session.observe(42L, ObservationType.NPC_GROUND_LOOT, loot);
+        JsonObject xp = new JsonObject();
+        xp.addProperty("skill", "FISHING");
+        xp.addProperty("xp_delta", 10);
+        session.observe(42L, ObservationType.SKILL_XP, xp);
+        flush();
+        JsonArray messages = take().envelope.getAsJsonArray("messages");
+        assertEquals(4, messages.size());
+        assertEquals("GAMEMESSAGE", output(messages, 0, "catch").get("message_type").getAsString());
+        assertEquals(10, output(messages, 1, "kill-count").get("quantity").getAsInt());
+        assertEquals(655, output(messages, 2, "coins").get("npc_id").getAsInt());
+        assertEquals(10, output(messages, 3, "fishing").get("xp_delta").getAsInt());
+        assertFalse(messages.toString().contains("shrimps"));
+    }
+
+    @Test
+    public void wideningMessageCatalogNeedsFreshApproval() throws Exception
+    {
+        load(oakConfig("old", UPLOAD), CONFIG, "old");
+        approve();
+        flush();
+        take();
+        JsonObject next = Wire.object(Wire.bytes(oakConfig("new", UPLOAD)));
+        next.addProperty("catalogVersion", 2);
+        recorder.config = next.toString().replace(OAK, "You catch some shrimps.");
+        session.refresh();
+        await(() -> session.view().pending);
+        assertEquals(1, session.view().active.catalogVersion);
+        observe("SPAM", "You catch some shrimps.");
+        flush();
+        assertNoPost();
+        approve();
+        assertEquals(2, session.view().active.catalogVersion);
+    }
+
+    @Test
     public void expandedCatalogRequiresLiteralLoopbackConfigSourceAndReceiver() throws Exception
     {
         startFixtureSession();
@@ -1326,6 +1728,55 @@ public class StreamSessionTest
         assertEquals(1, sent.size());
         assertEquals("permission_snapshot", kind(sent, 0));
         assertEquals(1, sent.get(0).getAsJsonObject().getAsJsonObject("categories").size());
+    }
+
+    @Test
+    public void pairedCombatUsesHitGearAndDeathTimeWithoutRequiringLoot() throws Exception
+    {
+        startFixtureSession();
+        load(Files.readString(Path.of("fixtures", "cow-gear.json")), FIXTURE_CONFIG, "cow-gear-1");
+        approve();
+        flush();
+        take();
+        Player player = mock(Player.class, (proxy, method, args) -> null);
+        NPC cow = npc(2793, player);
+        NPC calf = npc(2801, player);
+        AtomicReference<ItemContainer> worn = new AtomicReference<>(container(new Item(31113, 1)));
+        AtomicInteger tick = new AtomicInteger(100);
+        Client client = mock(Client.class, (proxy, method, args) -> {
+            switch (method.getName())
+            {
+                case "getGameState": return GameState.LOGGED_IN;
+                case "getAccountHash": return 42L;
+                case "getWorld": return 337;
+                case "getTickCount": return tick.get();
+                case "getLocalPlayer": return player;
+                case "getItemContainer": return worn.get();
+                default: throw new AssertionError(method);
+            }
+        });
+        RuneLiteObservations adapter = new RuneLiteObservations(client, session);
+        adapter.onHitsplatApplied(hit(calf, 6, true)); // right item, wrong slot
+        adapter.onActorDeath(new ActorDeath(calf));
+        worn.set(container(null, null, null, new Item(12926, 1)));
+        adapter.onHitsplatApplied(hit(calf, 6, true)); // wrong item
+        adapter.onActorDeath(new ActorDeath(calf));
+        adapter.onHitsplatApplied(hit(cow, 8, true));
+        worn.set(container(null, null, null, new Item(31113, 1)));
+        adapter.onActorDeath(new ActorDeath(cow));
+        adapter.onNpcLootReceived(new NpcLootReceived(calf, List.of(new ItemStack(1739, 1))));
+        flush();
+        take();
+        assertNull(announcements.poll());
+        tick.addAndGet(10);
+        adapter.onActorDeath(new ActorDeath(calf));
+        adapter.onHitsplatApplied(hit(calf, 6, false));
+        assertNull(announcements.poll());
+        adapter.onHitsplatApplied(hit(calf, 6, true));
+        flush();
+        take();
+        assertEquals("Player completed cow-gear", announcements.poll());
+        assertNull(announcements.poll());
     }
 
     @Test
@@ -1528,7 +1979,8 @@ public class StreamSessionTest
         assertEquals("two", heartbeat.envelope.get("configNonce").getAsString());
         JsonObject message = messages(heartbeat, "heartbeat").get(0);
         assertEquals("two", message.get("configNonce").getAsString());
-        assertEquals("0.3.0-rc.1", message.get("pluginVersion").getAsString());
+        assertEquals("0.3.0-rc.3", message.get("pluginVersion").getAsString());
+        assertFalse(message.has("lootTrackerActive"));
         assertTrue(message.get("createdAt").getAsString().endsWith("Z"));
     }
 

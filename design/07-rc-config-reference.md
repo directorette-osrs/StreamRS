@@ -1,6 +1,6 @@
 # StreamRS 0.3.0-rc.1 config reference
 
-This manual covers StreamRS **0.3.0-rc.1**, RuneLite **1.13.10**, config `schemaVersion` **1** and `catalogVersion` **1**. The regular client accepts `game_message` over HTTPS. The development client adds the catalog entries marked **loopback** and the evidence listed below when the selected config URL and candidate upload URL use literal loopback addresses. For response-delivered configs, the receiver that sends the response must also be on literal loopback to offer the expanded catalog. The development client accepts the regular catalog for HTTPS through normal local approval.
+StreamRS **0.3.0-rc.3** targets RuneLite **1.13.10**. [Catalog 2](catalog-v2.json) enables all eleven observation types over HTTPS. Changing catalog versions requires separate local consent, even for the same event, account and URLs. Approval replaces the old delivery queue. Version 1 retains the original game-message restriction over HTTPS. Development version 1 also accepts the original nine events on loopback. For either version, evidence requires the development launch with literal loopback addresses for the selected URL, config sender and upload destination.
 
 ## Config document
 
@@ -8,11 +8,11 @@ Serve one UTF-8 JSON object at the event config URL. The 64 KiB limit applies to
 
 | Key | Value |
 | --- | --- |
-| `schemaVersion`, `catalogVersion` | JSON integers, both `1`. |
+| `schemaVersion`, `catalogVersion` | Use schema 1 for HTTP or [schema 2 for WebSockets](live.md) and catalog 2. Legacy catalog 1 is also accepted. |
 | `eventId`, `configNonce` | Strings matching `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. Keep `eventId` stable for the event. Issue a new `configNonce` for each changed config. |
-| `uploadUrl` | Approved submission endpoint, at most 2,048 UTF-8 bytes. Use HTTPS or literal loopback HTTP (`127.0.0.1` or `[::1]`) in the development launch. Credentials and fragments are rejected. The client lowercases the HTTPS host, removes the default port, and uses `/` for an empty path. It rejects URLs the HTTP client would further rewrite. Path and query are part of the approved destination. |
+| `uploadUrl` | Approved submission endpoint, at most 2,048 UTF-8 bytes. Use HTTPS (schema 1) or WSS (schema 2). You can use literal loopback HTTP or WS (`127.0.0.1` or `[::1]`) in the development launch. Credentials and fragments are rejected. The client lowercases the HTTPS host, removes the default port, and uses `/` for an empty path. It rejects URLs the HTTP client would further rewrite. Path and query are part of the approved destination. |
 | `offeredCategories` | One or more distinct supported category keys from the event catalog. Each rule's category and each requested evidence category must be offered here. |
-| `rules` | Array of 0–16 rules with distinct `id` values. An empty array enables maintenance traffic within valid approval and pauses gameplay reports. |
+| `rules` | Array of 0–64 rules with distinct `id` values. Each `event` key allows up to 16 rules, counting Webhook and aggregate rules together. An empty array enables maintenance traffic within valid approval and pauses gameplay reports. |
 
 Each rule requires `id`, `event` and `where`. The `id` obeys the same token syntax as `eventId`. Choose one of `callback` or its Webhook shorthand `output`. A Webhook rule may include `evidence`. Config field names and template member names match `[a-z][a-z0-9_]{0,31}`.
 
@@ -28,9 +28,12 @@ Put 1–8 clauses in `where`. Each uses `{"field":"field_name","op":"operator","
 | Boolean | `eq`, `ne` | JSON `true` or `false`. Use `{"field":"instanced","op":"ne","value":true}` for an overworld transition. |
 | Filterable string | `eq`, `ne`, `ieq` | JSON string up to 256 UTF-8 bytes. `eq` and `ne` are case-sensitive. `ieq` compares without regard to case. `message_type` accepts `GAMEMESSAGE` and `SPAM`, either capitalized as shown or in any casing with `ieq`. |
 | `game_message.text` | Same string operators plus `matches` | `matches` takes a nonempty RE2/J pattern at most 256 UTF-8 bytes and 4,096 compiled instructions. It must match the complete normalized message. Matching is case-sensitive by default; use `(?i)` to make a pattern case-insensitive. Lookaround and backreferences are rejected. Escape backslashes in JSON, such as `"\\."` for the regex `\.`. [RE2 syntax](https://github.com/google/re2/wiki/Syntax) |
-| Array and capture fields | None | An array can be projected only as a whole. Regex capture fields can be projected or aggregated by their own rule. |
+| Capture fields | Catalog 2 uses the captured type's operators | Declare captures on a text regex in the same rule. Capture comparisons run after extraction regardless of clause order. |
+| Loot stacks | Catalog 2 integer operators on `item_id` and `quantity` | One stack must satisfy all stack conditions. Even `ne` requires a matching stack. These fields are filter-only. NPC loot projects the entire array. Activity loot projects only the stacks satisfying every stack condition. |
 
-Game-message rules require a positive predicate on `text` using `eq`, `ieq`, or `matches`. The adapter accepts RuneLite `GAMEMESSAGE` and `SPAM`, strips recognized color, shadow, underline, strikethrough, transparency, and image tags, collapses whitespace and trims the result. The source message is capped at 2,048 UTF-8 bytes and normalized text at 512 bytes. It admits the case-sensitive English log-success forms `You get some … logs.` and `You get an … log.` including an unqualified log name and singular/plural variants in the allowlist, plus `You've been awarded N Anima-infused bark.` with one to seven decimal digits. Use operands that target this normalized allowlist. The config operand is used as written. [RuneLite chat types](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/ChatMessageType.html)
+Catalog 2 also permits full-string `matches` on `source`, `skill`, `message_type` and captured `item_kind`. Only `text` can define captures. The [Fishing example](../fixtures/fishing-loot.json) demonstrates all three additions to the predicate language. For HTTPS, change its upload URL to your approved destination.
+
+Game-message rules require a positive predicate on `text` using `eq`, `ieq`, or `matches`. The adapter accepts RuneLite `GAMEMESSAGE` and `SPAM`, strips recognized color, shadow, underline, strikethrough, transparency, and image tags, collapses whitespace and trims the result. The source message is capped at 2,048 UTF-8 bytes and normalized text at 512 bytes. Catalog 2 accepts any nonempty normalized message from those sources. Catalog 1 admits the case-sensitive English log-success forms `You get some … logs.` and `You get an … log.` including an unqualified log name and singular/plural variants in the allowlist, plus `You've been awarded N Anima-infused bark.` with one to seven decimal digits. The config operand is used as written. [RuneLite chat types](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/ChatMessageType.html)
 
 On `matches` for `text`, optionally supply `"captures":{"quantity":1,"item_kind":2}` with the actual numbered groups the pattern defines. Group indices are 1–16 and may not exceed the pattern's group count. Each capture key can be defined once per rule. `quantity` takes 1–1,000,000 as a decimal integer without leading zeros. `item_kind` accepts `oak`, `willow`, `teak`, `maple`, `mahogany`, `yew`, `magic`, `arctic pine`, `redwood`, `juniper`, `achey`, or `hollow` as written. An absent group or invalid capture causes the rule to miss.
 
@@ -38,28 +41,32 @@ On `matches` for `text`, optionally supply `"captures":{"quantity":1,"item_kind"
 
 Every live event below accepts all five callback types subject to the field eligibility table. `Count` needs only an eligible rule match. An exportable integer supports `Sum`, `Max` and `Distinct`. An exportable string or boolean supports `Distinct`. An exportable array can only be used by `Webhook`. A filter-only field supports no field-taking callback. `Min` is unavailable.
 
-| Event key | Category | When emitted | Optional Webhook evidence |
+| Event key | Category | When emitted | Loopback-only Webhook evidence |
 | --- | --- | --- | --- |
-| `game_message` | `game_messages` | A whitelisted log-success or bark-award game message passes normalization. | Loopback `screenshot`, optionally `watermark`. |
-| `npc_ground_loot` (loopback) | `loot` | A RuneLite NPC ground-loot notification reports 1–32 item stacks. | None. |
-| `server_npc_loot` (loopback) | `loot` | A script-reported RuneLite NPC loot notification reports 1–32 stacks. Covers some loot delivered directly to the player, including eligible pickpockets. | None. |
-| `npc_hit` (loopback) | `combat` | RuneLite applies a hitsplat to an NPC and marks it as belonging to the local player. | `equipment` with a positive `npc_id eq` selector, `is_mine eq true`, and a predicate that requires positive `amount`. |
-| `actor_death` (loopback) | `combat` | An NPC dies while targeting the local player or while the player targets that NPC. Independent of prior hits. | `equipment`, `inventory` or `screenshot` with a positive `npc_id eq` selector. `watermark` requires `screenshot`. |
-| `skill_xp` (loopback) | `xp` | The local skill's XP increases after an initial baseline. The `OVERALL` entry is excluded. | None. |
-| `region_transition` (loopback) | `location` | Tick sampling detects a change of region ID or instance flag after a baseline. | None. |
-| `equipment_changed` (loopback) | `equipment` | A local worn-container update changes an item's total quantity versus the last sample. One event per changed item ID after a baseline. | `equipment` with positive `item_id eq`. |
-| `inventory_changed` (loopback) | `inventory` | A local backpack update changes an item's total quantity versus the last sample. One event per changed item ID after a baseline. | `screenshot` with positive `item_id eq`, `count_before eq 0`, and a predicate that requires positive `count_after`. `watermark` requires `screenshot`. |
+| `game_message` | `game_messages` | A game or spam message passes normalization and the catalog restrictions. | Loopback `screenshot`, optionally `watermark`. |
+| `npc_ground_loot` | `loot` | A RuneLite NPC ground-loot notification reports 1–32 item stacks. | None. |
+| `activity_loot` | `activity_loot` | Catalog 2 only. Loot Tracker emits a supported activity reward with 1–32 stacks. | None. |
+| `server_npc_loot` | `loot` | A script-reported RuneLite NPC loot notification reports 1–32 stacks. Covers some loot delivered directly to the player, including eligible pickpockets. | None. |
+| `npc_hit` | `combat` | RuneLite applies a hitsplat to an NPC and marks it as belonging to the local player. | `equipment` with a positive `npc_id eq` selector, `is_mine eq true`, and a predicate that requires positive `amount`. |
+| `actor_death` | `combat` | An NPC dies while targeting the local player or while the player targets that NPC. Independent of prior hits. | `equipment`, `inventory` or `screenshot` with a positive `npc_id eq` selector. `watermark` requires `screenshot`. |
+| `skill_xp` | `xp` | The local skill's XP increases after an initial baseline. The `OVERALL` entry is excluded. | None. |
+| `varplayer_changed` | `varplayers` | Each raw RuneLite `VarbitChanged` callback with a nonnegative varp ID, no varbit ID and a signed 32-bit value. Includes the first matching update. Filter by ID to limit traffic. | None. |
+| `varbit_changed` | `varbits` | Each RuneLite `VarbitChanged` callback with a nonnegative varbit ID and a signed 32-bit value, including the first matching update. Excludes varp-only updates. Filter by ID to limit traffic. | None. |
+| `region_transition` | `location` | Tick sampling detects a change of region ID or instance flag after a baseline. | None. |
+| `equipment_changed` | `equipment` | A local worn-container update changes an item's total quantity versus the last sample. One event per changed item ID after a baseline. | `equipment` with positive `item_id eq`. |
+| `inventory_changed` | `inventory` | A local backpack update changes an item's total quantity versus the last sample. One event per changed item ID after a baseline. | `screenshot` with positive `item_id eq`, `count_before eq 0`, and a predicate that requires positive `count_after`. `watermark` requires `screenshot`. |
 
 In the field table, **Filter** refers to predicate use and **Project** refers to `Webhook`, including `output` shorthand. No event field emits JSON null. A missing optional field is omitted when projected, including a nested parent that would otherwise be empty. The RuneLite adapters define the observed values; the validator checks the declared types and does not look up individual integer IDs.
 
 | Events | Field | JSON type | Filter | Project | Field-taking aggregates | Values and availability |
 | --- | --- | --- | --- | --- | --- | --- |
-| `game_message` | `text` | string | Yes | No | None | Normalized English text from the fixed allowlist. |
+| `game_message` | `text` | string | Yes | No | None | Normalized text, restricted to the English allowlist in catalog 1. |
+| `activity_loot` | `source` | string | Yes | Yes | `Distinct` | Canonical activity key listed below. |
 | `game_message` | `message_type` | string | Yes | Yes | `Distinct` | `GAMEMESSAGE` or `SPAM`. [RuneLite chat types](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/ChatMessageType.html) |
-| `game_message` | `quantity` | integer | No | Yes | `Sum`, `Max`, `Distinct` | Number of bark units captured by this rule, 1–1,000,000. Available when declared and successfully captured. |
-| `game_message` | `item_kind` | string | No | Yes | `Distinct` | Captured log kind from the list above. Available when declared and successfully captured. |
-| Both loot events, `npc_hit`, `actor_death` | `npc_id` | integer | Yes | Yes | `Sum`, `Max`, `Distinct` | RuneLite NPC definition ID, for example cow variant 2793. Server loot reads it from the event's composition. [OSRS NPC IDs](https://oldschool.runescape.wiki/w/NPC_IDs) |
-| Both loot events | `items` | array of objects | No | Yes | None | 1–32 stacks in adapter order, each `{"itemId":1740,"quantity":1}`. `itemId` is an integer game item ID. `quantity` is an integer count for that stack. [RuneLite item ID constants](https://raw.githubusercontent.com/runelite/runelite/master/runelite-api/src/main/java/net/runelite/api/gameval/ItemID.java) |
+| `game_message` | `quantity` | integer | V2 | Yes | `Sum`, `Max`, `Distinct` | Positive number captured by this rule, 1–1,000,000. Available when declared and successfully captured. |
+| `game_message` | `item_kind` | string | V2 | Yes | `Distinct` | Captured log kind from the list above. Available when declared and successfully captured. |
+| Both NPC loot events, `npc_hit`, `actor_death` | `npc_id` | integer | Yes | Yes | `Sum`, `Max`, `Distinct` | RuneLite NPC definition ID, for example cow variant 2793. Server loot reads it from the event's composition. [OSRS NPC IDs](https://oldschool.runescape.wiki/w/NPC_IDs) |
+| All loot events | `items` | array of objects | No | Yes | None | 1–32 stacks in adapter order, each `{"itemId":1740,"quantity":1}`. `itemId` is an integer game item ID. `quantity` is an integer count for that stack. [RuneLite item ID constants](https://raw.githubusercontent.com/runelite/runelite/master/runelite-api/src/main/java/net/runelite/api/gameval/ItemID.java) |
 | `npc_hit`, `actor_death` | `npc_index` | integer | Yes | Yes | `Sum`, `Max`, `Distinct` | NPC slot in the client's cached NPC array, which may be reused. [RuneLite NPC index](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/NPC.html#getIndex()) |
 | `npc_hit`, `actor_death` | `world_view_id` | integer | Yes | Yes | `Sum`, `Max`, `Distinct` | RuneLite world-view ID if the NPC has a world view. Otherwise absent. [RuneLite world-view ID](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/WorldView.html#getId()) |
 | `npc_hit`, `actor_death` | `world` | integer | Yes | Yes | `Sum`, `Max`, `Distinct` | Current OSRS world number. [RuneLite world number](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/Client.html#getWorld()) |
@@ -70,15 +77,40 @@ In the field table, **Filter** refers to predicate use and **Project** refers to
 | `skill_xp` | `skill` | string | Yes | Yes | `Distinct` | RuneLite enum key such as `WOODCUTTING`. [RuneLite skill keys](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/Skill.html) |
 | `skill_xp` | `xp_before`, `xp_after`, `xp_delta` | integer | Yes | Yes | `Sum`, `Max`, `Distinct` | Previous sample, current sample, and positive gain in whole XP. |
 | `region_transition` | `from_region_id`, `to_region_id` | integer | Yes | Yes | `Sum`, `Max`, `Distinct` | Region IDs of the previous and current samples. Instances use template-world regions. The IDs can be equal when only instance membership changes. [RuneLite region ID](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/coords/WorldPoint.html#getRegionID()) |
+| `varplayer_changed` | `varplayer_id`, `value` | integer | Yes | Yes | `Sum`, `Max`, `Distinct` | VarPlayer ID and new raw value. See the [run toggle fixture](../fixtures/varplayer.json). |
+| `varbit_changed` | `varbit_id`, `value` | integer | Yes | Yes | `Sum`, `Max`, `Distinct` | Varbit ID and new value from the callback. See the [Thick Skin fixture](../fixtures/varbit.json). |
 | `region_transition` | `instanced` | boolean | Yes | Yes | `Distinct` | Whether the current sample is in an instanced world view. |
 | `equipment_changed`, `inventory_changed` | `item_id` | integer | Yes | Yes | `Sum`, `Max`, `Distinct` | Item ID in the player's container, for example 1351 for bronze axe or 1521 for oak logs. [RuneLite item ID constants](https://raw.githubusercontent.com/runelite/runelite/master/runelite-api/src/main/java/net/runelite/api/gameval/ItemID.java) |
 | `equipment_changed`, `inventory_changed` | `count_before`, `count_after`, `delta` | integer | Yes | Yes | `Sum`, `Max`, `Distinct` | Item totals in the monitored container and signed unit change. An absent item has count `0`. |
 
+## Activity loot
+
+Use StreamRS **0.3.0-rc.3** with catalog 2. For mixed deployments start with compatible rules, check the heartbeat `pluginVersion` and offer the new category only to supported clients. Existing NPC loot approval does not cover activity loot. When requested and approved, each heartbeat includes `lootTrackerActive`. This reports plugin status at check-in time. An active tracker cannot guarantee that every reward was observed. StreamRS never enables it.
+
+The [Barrows fixture](../fixtures/barrows.json) uses exact `source` equality and `{"field":"item_id","op":"in","value":[4708,4710,4712,4714]}`. This operator accepts 1–64 positive integer IDs on activity loot only. All item and quantity predicates must hold on the same stack. Each rule projects its own matching stacks in original order. Without stack predicates, projecting `items` shares every stack in the callback. The fixture's independent diagnostic rule projects only the source.
+
+| RuneLite 1.13.10 EVENT name | StreamRS source |
+| --- | --- |
+| Barrows | `barrows` |
+| Chambers of Xeric | `chambers_of_xeric` |
+| Theatre of Blood | `theatre_of_blood` |
+| Tombs of Amascut | `tombs_of_amascut` |
+| Lunar Chest | `moons_of_peril` |
+| Fortis Colosseum | `fortis_colosseum` |
+| Doom of Mokhaiotl | `doom_of_mokhaiotl` |
+| Guardians of the Rift | `guardians_of_the_rift` |
+| Reward pool (Tempoross) | `tempoross_reward_pool` |
+| Reward cart (Wintertodt) | `wintertodt_reward_cart` |
+
+These labels were checked against the pinned client and replayed synthetically. Live gameplay coverage remains unverified. Only `LootReceived` records of type `EVENT` with these names qualify. Other labels, player loot, pickpockets and NPC records are excluded. StreamRS reads no inventory changes or chat for this event. Loot Tracker itself can derive rewards from inventory changes. Modes, Gauntlet variants and pet acquisitions are not inferred.
+
+One callback produces at most one immediate observation across all matching rules. Deduplicate retries by event, participant and message `id`. Loot Tracker supplies no durable chest identifier. A reopened chest or reconnect that generates a new callback can produce a new ID, just like a second genuine opening with identical contents. Receivers own debouncing and scoring.
+
 ## Webhook and evidence
 
-Use `{"type":"Webhook","url":"https://event.example/ingest","template":{"source":{"type":{"$field":"message_type"}}}}`. The canonical `url` must equal `uploadUrl`. A leaf is an object containing only `$field` and a documented exportable field name. Nested objects set output member names. Leaf values retain their event JSON type, including whole loot arrays. The root can be `{}` for a match signal. Empty nested objects, literal values, and array templates are rejected. Use up to 16 field references and up to four output path components per leaf.
+Use `{"type":"Webhook","url":"https://event.example/ingest","template":{"source":{"type":{"$field":"message_type"}}}}`. The canonical `url` must equal `uploadUrl`. A leaf is an object containing only `$field` and a documented exportable field name. Nested objects set output member names. Leaf values retain their event JSON type, including the applicable loot arrays. The root can be `{}` for a match signal. Empty nested objects, literal values, and array templates are rejected. Use up to 16 field references and up to four output path components per leaf.
 
-The shorthand `"output":[{"field":"message_type","path":["source","type"]}]` produces the same projection and inherits `uploadUrl`. An empty `output` array is a match signal. Prefix conflicts such as `["source"]` and `["source","type"]` are rejected. The validator budgets 2 KiB for a rule's worst-case output and 8 KiB for the combined worst-case outputs of an event. Multiple Webhook matches share one observation with all matching Webhook rule IDs and an `outputs` member keyed by rule ID. Wire requests use the common StreamRS submission envelope.
+The shorthand `"output":[{"field":"message_type","path":["source","type"]}]` produces the same projection and inherits `uploadUrl`. An empty `output` array is a match signal. Prefix conflicts such as `["source"]` and `["source","type"]` are rejected. There is no separate output byte limit. Multiple Webhook matches share one observation with all matching Webhook rule IDs and an `outputs` member keyed by rule ID. Wire requests use the common StreamRS submission envelope.
 
 Evidence arrays accept the exact lower-case action keys in the event table. A predicate proving positivity must use `gt` with a threshold of at least zero, `gte` with a positive threshold, or `eq` to a positive value. The trigger and evidence categories must both be allowed at capture time, with separate disclosed full-container scope for `equipment` and `inventory`. Repeated actions across matching rules share one capture per event. The uploader counts omitted screenshots and continues authorized delivery with the rest of the observation.
 

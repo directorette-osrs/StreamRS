@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "catalogVersion": 2,
+  "eventId": "bingo-demo",
+  "configNonce": "demo-1",
+  "uploadUrl": "wss://bingo.example/live",
+  "offeredCategories": ["game_messages", "xp", "activity_loot", "loot"],
+  "rules": [
+    {
+      "id": "bark",
+      "event": "game_message",
+      "where": [
+        {"field": "text", "op": "matches", "value": "You've been awarded ([0-9]+) Anima-infused bark\\.", "captures": {"quantity": 1}},
+        {"field": "quantity", "op": "gte", "value": 10}
+      ],
+      "output": [{"field": "quantity", "path": ["award", "amount"]}]
+    },
+    {
+      "id": "fishing-xp",
+      "event": "skill_xp",
+      "where": [
+        {"field": "skill", "op": "eq", "value": "FISHING"},
+        {"field": "xp_delta", "op": "gt", "value": 0}
+      ],
+      "callback": {"type": "Sum", "field": "xp_delta", "windowSeconds": 60}
+    },
+    {
+      "id": "ahrim",
+      "event": "activity_loot",
+      "where": [
+        {"field": "source", "op": "eq", "value": "barrows"},
+        {"field": "item_id", "op": "in", "value": [4708, 4710, 4712, 4714]},
+        {"field": "quantity", "op": "gte", "value": 1}
+      ],
+      "output": [
+        {"field": "source", "path": ["source"]},
+        {"field": "items", "path": ["items"]}
+      ]
+    },
+    {
+      "id": "ten-coins",
+      "event": "npc_ground_loot",
+      "where": [
+        {"field": "item_id", "op": "eq", "value": 995},
+        {"field": "quantity", "op": "gte", "value": 10}
+      ],
+      "output": [{"field": "npc_id", "path": ["npc"]}]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 2,
+  "catalogVersion": 2,
+  "eventId": "bingo",
+  "configNonce": "willow-1",
+  "uploadUrl": "ws://127.0.0.1:8765/live",
+  "offeredCategories": ["game_messages"],
+  "rules": [
+    {
+      "id": "willow",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "eq", "value": "You get some willow logs."}],
+      "output": [{"field": "message_type", "path": ["type"]}]
+    },
+    {
+      "id": "willow-count",
+      "event": "game_message",
+      "where": [{"field": "text", "op": "eq", "value": "You get some willow logs."}],
+      "callback": {"type": "Count", "windowSeconds": 60}
+    }
+  ]
+}

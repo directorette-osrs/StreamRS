@@ -1,0 +1,273 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 2,
+  "eventId": "demo",
+  "configNonce": "cow-gear-1",
+  "uploadUrl": "http://127.0.0.1:8765/recorded-submissions",
+  "offeredCategories": [
+    "combat",
+    "equipment",
+    "loot"
+  ],
+  "rules": [
+    {
+      "id": "pair.10.cow-gear.a.12926.2790.hit",
+      "event": "npc_hit",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2790},
+        {"field":"is_mine","op":"eq","value":true},
+        {"field":"amount","op":"gt","value":0}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]},
+        {"field":"amount","path":["amount"]}
+      ],
+      "evidence": [
+        "equipment"
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.a.12926.2790.death",
+      "event": "actor_death",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2790}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]}
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.a.12926.2791.hit",
+      "event": "npc_hit",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2791},
+        {"field":"is_mine","op":"eq","value":true},
+        {"field":"amount","op":"gt","value":0}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]},
+        {"field":"amount","path":["amount"]}
+      ],
+      "evidence": [
+        "equipment"
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.a.12926.2791.death",
+      "event": "actor_death",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2791}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]}
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.a.12926.2793.hit",
+      "event": "npc_hit",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2793},
+        {"field":"is_mine","op":"eq","value":true},
+        {"field":"amount","op":"gt","value":0}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]},
+        {"field":"amount","path":["amount"]}
+      ],
+      "evidence": [
+        "equipment"
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.a.12926.2793.death",
+      "event": "actor_death",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2793}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]}
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.a.12926.2795.hit",
+      "event": "npc_hit",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2795},
+        {"field":"is_mine","op":"eq","value":true},
+        {"field":"amount","op":"gt","value":0}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]},
+        {"field":"amount","path":["amount"]}
+      ],
+      "evidence": [
+        "equipment"
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.a.12926.2795.death",
+      "event": "actor_death",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2795}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]}
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.b.31113.2792.hit",
+      "event": "npc_hit",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2792},
+        {"field":"is_mine","op":"eq","value":true},
+        {"field":"amount","op":"gt","value":0}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]},
+        {"field":"amount","path":["amount"]}
+      ],
+      "evidence": [
+        "equipment"
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.b.31113.2792.death",
+      "event": "actor_death",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2792}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]}
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.b.31113.2794.hit",
+      "event": "npc_hit",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2794},
+        {"field":"is_mine","op":"eq","value":true},
+        {"field":"amount","op":"gt","value":0}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]},
+        {"field":"amount","path":["amount"]}
+      ],
+      "evidence": [
+        "equipment"
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.b.31113.2794.death",
+      "event": "actor_death",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2794}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]}
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.b.31113.2801.hit",
+      "event": "npc_hit",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2801},
+        {"field":"is_mine","op":"eq","value":true},
+        {"field":"amount","op":"gt","value":0}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]},
+        {"field":"amount","path":["amount"]}
+      ],
+      "evidence": [
+        "equipment"
+      ]
+    },
+    {
+      "id": "pair.10.cow-gear.b.31113.2801.death",
+      "event": "actor_death",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2801}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]},
+        {"field":"npc_index","path":["npc_index"]},
+        {"field":"world","path":["world"]},
+        {"field":"world_view_id","path":["world_view_id"]},
+        {"field":"tick","path":["tick"]}
+      ]
+    },
+    {
+      "id": "diagnostic.loot.herd",
+      "event": "npc_ground_loot",
+      "where": [
+        {"field":"npc_id","op":"gte","value":2790},
+        {"field":"npc_id","op":"lte","value":2795}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]}
+      ]
+    },
+    {
+      "id": "diagnostic.loot.farmland",
+      "event": "npc_ground_loot",
+      "where": [
+        {"field":"npc_id","op":"eq","value":2801}
+      ],
+      "output": [
+        {"field":"npc_id","path":["npc_id"]}
+      ]
+    }
+  ]
+}

@@ -23,16 +23,21 @@ import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.PostClientTick;
 import net.runelite.api.events.StatChanged;
+import net.runelite.api.events.VarbitChanged;
 import net.runelite.client.RuneLite;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.NpcLootReceived;
+import net.runelite.client.events.PluginChanged;
 import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.events.ServerNpcLoot;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.PluginManager;
+import net.runelite.client.plugins.loottracker.LootReceived;
+import net.runelite.client.plugins.loottracker.LootTrackerPlugin;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.DrawManager;
 import net.runelite.client.ui.NavigationButton;
@@ -50,6 +55,8 @@ public class StreamRsPlugin extends Plugin
 
     @Inject
     private Client client;
+    @Inject
+    private PluginManager pluginManager;
     @Inject
     private ClientThread clientThread;
     @Inject
@@ -86,6 +93,8 @@ public class StreamRsPlugin extends Plugin
                 ? StreamSession.production(new LocalState(RuneLite.RUNELITE_DIR.toPath()), httpClient) : sessionOverride;
         }
         updateScreenshotVisibility();
+        session.setLootTrackerActive(pluginManager.getPlugins().stream()
+            .anyMatch(plugin -> plugin instanceof LootTrackerPlugin && pluginManager.isPluginActive(plugin)));
         session.start();
         if (sessionOverride != null)
         {
@@ -94,8 +103,8 @@ public class StreamRsPlugin extends Plugin
                 screenshots = new RuneLiteScreenshot(client, drawManager, worker, clientThread::invoke,
                     session::reportDiagnostic);
             }
-            observations = new RuneLiteObservations(client, session, screenshots);
         }
+        observations = new RuneLiteObservations(client, session, screenshots);
         enabled = true;
         panel = new StreamRsPanel(session);
         navigation = NavigationButton.builder().tooltip("StreamRS").icon(icon()).panel(panel).build();
@@ -232,11 +241,38 @@ public class StreamRsPlugin extends Plugin
     }
 
     @Subscribe
+    public void onVarbitChanged(VarbitChanged event)
+    {
+        if (observing())
+        {
+            observations.onVarbitChanged(event);
+        }
+    }
+
+    @Subscribe
     public void onStatChanged(StatChanged event)
     {
         if (observing())
         {
             observations.onStatChanged(event);
+        }
+    }
+
+    @Subscribe
+    public void onPluginChanged(PluginChanged event)
+    {
+        if (enabled && event.getPlugin() instanceof LootTrackerPlugin)
+        {
+            session.setLootTrackerActive(event.isLoaded());
+        }
+    }
+
+    @Subscribe
+    public void onLootReceived(LootReceived event)
+    {
+        if (enabled)
+        {
+            observations.onLootReceived(event);
         }
     }
 

@@ -158,7 +158,7 @@ final class DeliveryJournal implements AutoCloseable
             Wire.require(outcome.equals("active") && reason.isEmpty() && message.has("candidateConfigNonce")
                 || outcome.equals("pending_approval") && message.has("candidateConfigNonce")
                     && Set.of("sharing_scope", "receiver_change").contains(reason)
-                || outcome.equals("rejected") && (reason.equals("invalid_config")
+                || outcome.equals("rejected") && (reason.equals("invalid_config") || reason.equals("stale_config")
                     || reason.equals("nonce_conflict") && message.has("candidateConfigNonce")),
                 "Invalid stored config outcome");
         }

@@ -83,12 +83,18 @@ final class StreamSession
     private Long pendingReceiptAccount;
     private Call fetch;
     private Call upload;
+    private LiveSocket socket;
+    private Batch awaiting;
+    private long sentGeneration;
+    private long socketDeadline;
+    private final Window offers = new Window(MINUTE, 60);
     private Long account;
     private String accountName;
     private UUID sessionId;
     private long sequence;
     private long activationGeneration;
     private long dropped;
+    private long gapsReported;
     private long aggregateSummariesDropped;
     private long screenshotsOmitted;
     private long configFailures;
@@ -96,6 +102,7 @@ final class StreamSession
     private long submissionAttempts;
     private long submittedBytes;
     private Instant lastAcknowledgment;
+    private boolean lootTrackerActive;
     private boolean running;
     private boolean storeOpen;
     private boolean storageFailed;
@@ -397,7 +404,7 @@ final class StreamSession
                 {
                     pendingReceiptAccount = account;
                 }
-                status = !sameBinding ? "The event is requesting approval for a new receiver or event ID."
+                status = !sameBinding ? "The event is requesting approval for a new catalog, receiver or event ID."
                     : "The event is requesting approval for additional sharing categories or evidence.";
                 diagnostics.accept(status);
                 return sameBinding ? ConfigOutcome.PENDING_SCOPE : ConfigOutcome.PENDING_BINDING;
@@ -457,7 +464,8 @@ final class StreamSession
 
     private static boolean sameReceiver(EventConfig left, EventConfig right)
     {
-        return left.eventId.equals(right.eventId) && urlText(left.uploadUrl).equals(urlText(right.uploadUrl));
+        return left.catalogVersion == right.catalogVersion
+            && left.eventId.equals(right.eventId) && urlText(left.uploadUrl).equals(urlText(right.uploadUrl));
     }
 
     private static String urlText(URI uri)
@@ -496,7 +504,7 @@ final class StreamSession
     private void approveFixtureIfNeeded()
     {
         if (!running || account == null || active == null || !active.containerEvidence.isEmpty()
-            || pending != null || !isLocalFixture(active)
+            || pending != null || EventConfig.isSocket(active.uploadUrl) || !isLocalFixture(active)
             || store.approval(key(active)) != null)
         {
             return;
@@ -522,7 +530,18 @@ final class StreamSession
             approval, reapprove, pending != null, storageStatus.isEmpty() ? status : storageStatus,
             dropped, aggregateSummariesDropped, screenshotsOmitted,
             configFailures, admitted, submissionAttempts, submittedBytes, queueDepth, oldestSeconds, retryMillis,
-            lastAcknowledgment);
+            lastAcknowledgment, connection(partition), gapsReported);
+    }
+
+    private String connection(Partition partition)
+    {
+        if (active == null || !EventConfig.isSocket(active.uploadUrl))
+        {
+            return "";
+        }
+        String state = socket == null ? (partition != null && partition.failures > 0 ? "retrying" : "offline")
+            : !socket.ready() ? "connecting" : awaiting == null ? "connected" : "waiting for receipts";
+        return "\nWebSocket " + state;
     }
 
     synchronized void approve(View view, Instant expires, Map<String, Boolean> permissions)
@@ -725,13 +744,13 @@ final class StreamSession
         return approval != null && approval.selection.equals(store.selection()) && approval.validAt(clock.instant())
             && approval.permissions.keySet().containsAll(config.categories)
             && approval.containerScope.containsAll(config.containerEvidence)
-            && supportsStoredApproval(approval, config.uploadUrl)
+            && supportsStoredApproval(approval, config.uploadUrl, config.catalogVersion)
             ? approval : null;
     }
 
-    private boolean supportsStoredApproval(Approval approval, URI receiver)
+    private boolean supportsStoredApproval(Approval approval, URI receiver, int catalogVersion)
     {
-        return approval.permissions.size() == 1 && approval.permissions.containsKey(ObservationType.GAME_MESSAGE.category)
+        return catalogVersion == 2 || approval.permissions.size() == 1 && approval.permissions.containsKey(ObservationType.GAME_MESSAGE.category)
             || allowsExpandedCatalog(configUrl, receiver);
     }
 
@@ -796,6 +815,7 @@ final class StreamSession
     private void requireReapproval(Partition partition, String reason)
     {
         aggregates.clear();
+        cancelUpload();
         partition.reapprove = true;
         partition.batch = null;
         status = reason;
@@ -805,7 +825,7 @@ final class StreamSession
     {
         boolean purged = partition.records.removeIf(record ->
         {
-            if ((!record.observation && !record.aggregate) || record.authorizedBy(partition.approval))
+            if (record.authorizedBy(partition.approval))
             {
                 return false;
             }
@@ -855,6 +875,16 @@ final class StreamSession
                 observe(sourceAccount, ObservationType.GAME_MESSAGE, fields, screenshots, null);
             }
         }
+    }
+
+    synchronized void setLootTrackerActive(boolean active)
+    {
+        lootTrackerActive = active;
+    }
+
+    synchronized boolean isLootTrackerActive()
+    {
+        return lootTrackerActive;
     }
 
     synchronized boolean wants(long sourceAccount, ObservationType type)
@@ -1185,12 +1215,13 @@ final class StreamSession
         String selected = Wire.string(saved.get("configUrl"), 2048);
         String event = Wire.token(saved.get("eventId"));
         String receiver = Wire.string(saved.get("uploadUrl"), 2048);
-        Wire.require(key.equals(LocalState.binding(owner, selected, event, receiver))
+        int catalogVersion = active == null ? 1 : active.catalogVersion;
+        Wire.require(key.equals(LocalState.binding(owner, selected, event, receiver, catalogVersion))
             && approval.participant.toString().equals(Wire.string(saved.get("participant"), 36)),
             "Stored delivery binding does not match its consent");
         if (!selected.equals(urlText(configUrl))
             || active != null && (!active.eventId.equals(event) || !urlText(active.uploadUrl).equals(receiver))
-            || !supportsStoredApproval(approval, endpoint.apply(receiver)))
+            || !supportsStoredApproval(approval, EventConfig.receiver(receiver, endpoint), catalogVersion))
         {
             return;
         }
@@ -1393,6 +1424,7 @@ final class StreamSession
         catch (IOException | RuntimeException e)
         {
             storageFailed = true;
+            cancelUpload();
             noteStorageIssue("Could not save the local delivery queue. Sharing is paused.");
             return false;
         }
@@ -1513,6 +1545,10 @@ final class StreamSession
             JsonObject heartbeat = Wire.message("heartbeat", now);
             heartbeat.addProperty("pluginVersion", PLUGIN_VERSION);
             heartbeat.addProperty("configNonce", active.nonce);
+            if (active.requests(ObservationType.ACTIVITY_LOOT) && approval.allows(ObservationType.ACTIVITY_LOOT.category))
+            {
+                heartbeat.addProperty("lootTrackerActive", lootTrackerActive);
+            }
             partition.records.add(new Record(heartbeat, elapsed));
             partition.heartbeatAt = elapsed + MINUTE;
             deliveryDirty = true;
@@ -1520,6 +1556,29 @@ final class StreamSession
         if (partition.paused || partition.reapprove || elapsed - partition.retryAt < 0 && partition.failures > 0)
         {
             return;
+        }
+        if (EventConfig.isSocket(active.uploadUrl))
+        {
+            if (!approval.permissions.containsValue(true) && partition.records.isEmpty())
+            {
+                closeSocket();
+                return;
+            }
+            if (socket == null)
+            {
+                socket = new LiveSocket(this);
+                socketDeadline = elapsed + TimeUnit.SECONDS.toNanos(15);
+                socket.connect(active.uploadUrl);
+                return;
+            }
+            if (!socket.ready() || awaiting != null)
+            {
+                if (elapsed - socketDeadline >= 0)
+                {
+                    disconnected(socket);
+                }
+                return;
+            }
         }
         if ((partition.gap > 0 || partition.aggregateGap > 0 || partition.omitted > 0)
             && queuedCount() < MAX_RECORDS - PERMISSION_RESERVE
@@ -1568,6 +1627,14 @@ final class StreamSession
             screenshotMinute.charge(elapsed, batch.screenshots);
             screenshotHour.charge(elapsed, batch.screenshots);
         }
+        if (socket != null)
+        {
+            awaiting = batch;
+            sentGeneration = activationGeneration;
+            socketDeadline = elapsed + TimeUnit.SECONDS.toNanos(15);
+            socket.send(batch.text);
+            return;
+        }
         Request request = new Request.Builder().url(active.uploadUrl.toASCIIString())
             .header("Accept", "application/json").post(batch.bodyForAttempt()).build();
         upload = http.newCall(request);
@@ -1599,18 +1666,7 @@ final class StreamSession
                     }
                     ReceiptResponse receipts = DeliveryProtocol.receipts(batch,
                         readJson(closeable, DeliveryProtocol.MAX_RESPONSE_BYTES));
-                    EventConfig replacement = null;
-                    if (receipts.replacement != null && receipts.replacement.bytes != null)
-                    {
-                        try
-                        {
-                            replacement = parseConfig(receipts.replacement.bytes, configSource, closeable.request().url().uri());
-                        }
-                        catch (IOException | IllegalArgumentException ignored)
-                        {
-                            // The receiver's receipts still apply when a replacement fails validation.
-                        }
-                    }
+                    EventConfig replacement = replacement(receipts.replacement, configSource, closeable.request().url().uri());
                     finishUpload(call, partition, batch, receipts, replacement, generation, 0, false);
                 }
                 catch (IOException | IllegalArgumentException e)
@@ -1629,6 +1685,12 @@ final class StreamSession
             return;
         }
         upload = null;
+        complete(partition, batch, response, replacement, generation, delay, pause);
+    }
+
+    private void complete(Partition partition, Batch batch, ReceiptResponse response,
+        EventConfig replacement, long generation, long delay, boolean pause)
+    {
         if (approval(active) == null || partition(active) != partition)
         {
             return;
@@ -1660,6 +1722,10 @@ final class StreamSession
             if (result.equals("accepted") || result.equals("duplicate"))
             {
                 lastAcknowledgment = clock.instant();
+                if ("gap_report".equals(record.value.get("kind").getAsString()))
+                {
+                    gapsReported++;
+                }
             }
             if (result.equals("rejected") && record.permission)
             {
@@ -1781,8 +1847,114 @@ final class StreamSession
         }
     }
 
+    private void closeSocket()
+    {
+        LiveSocket previous = socket;
+        socket = null;
+        awaiting = null;
+        if (previous != null)
+        {
+            previous.abort();
+        }
+    }
+
+    synchronized boolean connected(LiveSocket source)
+    {
+        return socket == source && approval(active) != null && !storageFailed;
+    }
+
+    synchronized void disconnected(LiveSocket source)
+    {
+        if (socket == source)
+        {
+            closeSocket();
+            Partition partition = partition(active);
+            if (partition != null && approval(active) != null)
+            {
+                retry(partition, 0);
+                diagnostics.accept("WebSocket disconnected. Retrying.");
+            }
+        }
+    }
+
+    synchronized void receive(LiveSocket source, byte[] bytes)
+    {
+        if (!connected(source))
+        {
+            return;
+        }
+        Partition partition = partition(active);
+        try
+        {
+            Wire.require(bytes.length <= DeliveryProtocol.MAX_RESPONSE_BYTES, "Oversized message");
+            Set<String> invalid = new HashSet<>();
+            JsonObject body = Wire.object(bytes, Set.of("replacementConfig", "status"), invalid);
+            if (body.has("baseConfigNonce"))
+            {
+                Wire.keys(body, Set.of("schemaVersion", "baseConfigNonce", "replacementConfig"), Set.of());
+                Wire.integer(body.get("schemaVersion"), 1, 1);
+                Wire.require(!invalid.contains("status"), "Unknown push field");
+                long now = ticker.getAsLong();
+                Wire.require(offers.allows(now, 1), "Too many offers");
+                offers.charge(now, 1);
+                DeliveryProtocol.Replacement offer = DeliveryProtocol.Replacement.read(
+                    body.get("replacementConfig"), invalid.contains("replacementConfig"));
+                ConfigOutcome outcome = ConfigOutcome.STALE;
+                if (active.nonce.equals(Wire.token(body.get("baseConfigNonce"))))
+                {
+                    EventConfig config = replacement(offer, configUrl, active.uploadUrl);
+                    if (config == null)
+                    {
+                        configFailures++;
+                        outcome = ConfigOutcome.INVALID;
+                    }
+                    else
+                    {
+                        cancelFetch();
+                        outcome = applyConfig(config, offer.bytes, false);
+                        if (outcome == ConfigOutcome.PENDING_BINDING || outcome == ConfigOutcome.PENDING_SCOPE)
+                        {
+                            // Ignore older in-flight status/config while the player reviews this offer.
+                            activationGeneration++;
+                        }
+                    }
+                }
+                enqueueConfigReceipt(partition, offer.nonce, active.nonce, outcome);
+                persist();
+                return;
+            }
+            Wire.require(awaiting != null, "Unexpected receipts");
+            Batch batch = awaiting;
+            ReceiptResponse response = DeliveryProtocol.receipts(batch, body, invalid);
+            EventConfig config = replacement(response.replacement, configUrl, active.uploadUrl);
+            awaiting = null;
+            complete(partition, batch, response, config, sentGeneration, 0, false);
+        }
+        catch (IOException | IllegalArgumentException error)
+        {
+            disconnected(source);
+        }
+    }
+
+    private EventConfig replacement(DeliveryProtocol.Replacement offer, URI selected, URI peer)
+    {
+        if (offer != null && offer.bytes != null)
+        {
+            try
+            {
+                return parseConfig(offer.bytes, selected, peer);
+            }
+            catch (IOException | IllegalArgumentException ignored)
+            {
+                // Invalid optional configs do not invalidate receipts.
+            }
+        }
+        return null;
+    }
+
     private void cancelUpload()
     {
+        closeSocket();
         if (upload != null)
         {
             upload.cancel();
@@ -1812,12 +1984,14 @@ final class StreamSession
         final long oldestSeconds;
         final long retryMillis;
         final Instant lastAcknowledgment;
+        final String connection;
+        final long gapsReported;
 
         View(String configUrl, EventConfig offered, EventConfig active, Long account, String name,
             Approval approval, boolean reapprove, boolean pending, String status, long dropped, long aggregateSummariesDropped,
             long screenshotsOmitted,
             long configFailures, long admitted, long submissionAttempts, long submittedBytes, int queueDepth,
-            long oldestSeconds, long retryMillis, Instant lastAcknowledgment)
+            long oldestSeconds, long retryMillis, Instant lastAcknowledgment, String connection, long gapsReported)
         {
             this.configUrl = configUrl;
             this.offered = offered;
@@ -1839,6 +2013,8 @@ final class StreamSession
             this.oldestSeconds = oldestSeconds;
             this.retryMillis = retryMillis;
             this.lastAcknowledgment = lastAcknowledgment;
+            this.connection = connection;
+            this.gapsReported = gapsReported;
         }
     }
 
@@ -1847,6 +2023,7 @@ final class StreamSession
         ACTIVE("active", null),
         PENDING_SCOPE("pending_approval", "sharing_scope"),
         PENDING_BINDING("pending_approval", "receiver_change"),
+        STALE("rejected", "stale_config"),
         INVALID("rejected", "invalid_config"),
         NONCE_CONFLICT("rejected", "nonce_conflict");
 

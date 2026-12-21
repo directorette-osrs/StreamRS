@@ -20,7 +20,7 @@ final class DeliveryProtocol
 {
     static final int MAX_RESPONSE_BYTES = 128 * 1024;
     static final int MAX_SUBMISSION_BYTES = 4 * 1024 * 1024;
-    // Leave room for the observation (including up to 8 KiB of outputs), envelope, and multipart framing.
+    // Leave room for the observation, envelope, and multipart framing.
     static final int MAX_SCREENSHOT_BYTES = MAX_SUBMISSION_BYTES - 16 * 1024;
     private static final MediaType JSON = MediaType.get("application/json");
     private static final MediaType PNG = MediaType.get("image/png");
@@ -68,7 +68,8 @@ final class DeliveryProtocol
         {
             return null;
         }
-        RequestBody body = RequestBody.create(JSON, Wire.bytes(envelope.toString()));
+        String text = envelope.toString();
+        RequestBody body = RequestBody.create(JSON, Wire.bytes(text));
         if (images != 0)
         {
             MultipartBody.Builder parts = new MultipartBody.Builder(id).setType(MultipartBody.FORM)
@@ -82,13 +83,18 @@ final class DeliveryProtocol
             }
             body = parts.build();
         }
-        return new Batch(id, config.nonce, time, List.copyOf(members), body, images);
+        return new Batch(id, config.nonce, time, List.copyOf(members), body, images, EventConfig.isSocket(config.uploadUrl) ? text : null);
     }
 
     static ReceiptResponse receipts(Batch batch, byte[] bytes) throws IOException
     {
         Set<String> invalidFields = new HashSet<>();
         JsonObject body = Wire.object(bytes, Set.of("status", "replacementConfig"), invalidFields);
+        return receipts(batch, body, invalidFields);
+    }
+
+    static ReceiptResponse receipts(Batch batch, JsonObject body, Set<String> invalidFields)
+    {
         Wire.keys(body, Set.of("schemaVersion", "submissionId", "receipts"), Set.of("status", "replacementConfig"));
         Wire.integer(body.get("schemaVersion"), 1, 1);
         Wire.require(batch.id.equals(Wire.string(body.get("submissionId"), 36)), "Incorrect submission ID");
@@ -174,7 +180,7 @@ final class DeliveryProtocol
             this.nonce = nonce;
         }
 
-        private static Replacement read(JsonElement value, boolean malformed)
+        static Replacement read(JsonElement value, boolean malformed)
         {
             if (value == null)
             {
@@ -272,6 +278,10 @@ final class DeliveryProtocol
 
         boolean authorizedBy(LocalState.Approval approval)
         {
+            if (heartbeat && value.has("lootTrackerActive"))
+            {
+                return approval.allows(ObservationType.ACTIVITY_LOOT.category);
+            }
             if (aggregate)
             {
                 ObservationType type = ObservationType.lookup(Wire.field(value.get("eventType")), true);
@@ -346,8 +356,9 @@ final class DeliveryProtocol
         private final RequestBody body;
         final long bytes;
         final int screenshots;
+        final String text;
 
-        Batch(String id, String nonce, Instant createdAt, List<Record> members, RequestBody body, int screenshots)
+        Batch(String id, String nonce, Instant createdAt, List<Record> members, RequestBody body, int screenshots, String text)
         {
             this.id = id;
             this.nonce = nonce;
@@ -355,6 +366,7 @@ final class DeliveryProtocol
             this.members = members;
             this.body = body;
             this.screenshots = screenshots;
+            this.text = text;
             try
             {
                 bytes = body.contentLength();

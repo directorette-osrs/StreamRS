@@ -73,12 +73,18 @@ final class LocalState
 
     static String binding(long account, URI configUrl, EventConfig config)
     {
-        return binding(account, configUrl.toASCIIString(), config.eventId, config.uploadUrl.toASCIIString());
+        return binding(account, configUrl.toASCIIString(), config.eventId, config.uploadUrl.toASCIIString(), config.catalogVersion);
     }
 
     static String binding(long account, String configUrl, String eventId, String uploadUrl)
     {
-        return Wire.digest(Wire.bytes(account + "\n" + configUrl + "\n" + eventId + "\n" + uploadUrl));
+        return binding(account, configUrl, eventId, uploadUrl, 1);
+    }
+
+    static String binding(long account, String configUrl, String eventId, String uploadUrl, int catalogVersion)
+    {
+        String scope = catalogVersion == 1 ? "" : "catalog-" + catalogVersion + "\n";
+        return Wire.digest(Wire.bytes(scope + account + "\n" + configUrl + "\n" + eventId + "\n" + uploadUrl));
     }
 
     Approval approval(String binding)

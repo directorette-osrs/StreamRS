@@ -62,7 +62,7 @@ public final class ConfigStub implements AutoCloseable
             {
                 if (allowMethod(request, "POST"))
                 {
-                    receive(request, recorder, response);
+                    receive(request, recorder, config, response);
                 }
                 return;
             }
@@ -105,7 +105,7 @@ public final class ConfigStub implements AutoCloseable
         return false;
     }
 
-    private static void receive(HttpExchange request, SubmissionRecorder recorder, Path responseFile) throws IOException
+    private static void receive(HttpExchange request, SubmissionRecorder recorder, Path config, Path responseFile) throws IOException
     {
         byte[] body = request.getRequestBody().readNBytes(SubmissionRecorder.MAX_BODY_BYTES + 1);
         if (body.length > SubmissionRecorder.MAX_BODY_BYTES)
@@ -134,7 +134,11 @@ public final class ConfigStub implements AutoCloseable
         submission.completedTiles.forEach(tile -> System.out.println("Player completed " + tile));
         try
         {
-            if (responseFile != null && Files.isRegularFile(responseFile))
+            if (responseFile == null)
+            {
+                offerChangedConfig(config, submission);
+            }
+            else if (Files.isRegularFile(responseFile))
             {
                 var options = new JsonParser().parse(Files.readString(responseFile)).getAsJsonObject();
                 if (options.has("loseAcknowledgment") && options.get("loseAcknowledgment").getAsBoolean())
@@ -153,12 +157,39 @@ public final class ConfigStub implements AutoCloseable
         }
         catch (IOException | JsonParseException | IllegalStateException | ClassCastException e)
         {
-            System.err.println("StreamRS could not read fixture response options.");
+            System.err.println("StreamRS could not read the fixture config or response options. Acknowledging without changes.");
         }
         byte[] response = submission.acknowledgment.toString().getBytes(StandardCharsets.UTF_8);
         request.getResponseHeaders().set("Content-Type", "application/json");
         request.sendResponseHeaders(200, response.length);
         request.getResponseBody().write(response);
+    }
+
+    private static void offerChangedConfig(Path file, SubmissionRecorder.Submission submission) throws IOException
+    {
+        if (!Files.isRegularFile(file))
+        {
+            return;
+        }
+        byte[] bytes;
+        try (var input = Files.newInputStream(file))
+        {
+            bytes = input.readNBytes(65537);
+        }
+        if (bytes.length > 65536)
+        {
+            System.err.println("StreamRS fixture config exceeds 64 KiB. Acknowledging without changes.");
+            return;
+        }
+        var candidate = new JsonParser().parse(StandardCharsets.UTF_8.newDecoder()
+            .decode(java.nio.ByteBuffer.wrap(bytes)).toString()).getAsJsonObject();
+        var nonce = candidate.get("configNonce");
+        if (nonce != null && nonce.isJsonPrimitive() && nonce.getAsJsonPrimitive().isString()
+            && !nonce.equals(submission.envelope.get("configNonce")))
+        {
+            submission.acknowledgment.add("replacementConfig", candidate);
+            System.out.println("StreamRS offering replacementConfig " + nonce + " in POST response.");
+        }
     }
 
     @Override
