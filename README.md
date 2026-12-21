@@ -67,18 +67,6 @@ Serve [varbit.json](fixtures/varbit.json), log in and approve **varbit changes**
 
 Serve [barrows.json](fixtures/barrows.json) using the two PowerShell terminals above. Enable RuneLite Loot Tracker, log in and approve **activity loot**. The sidebar shows Loot Tracker status. A Barrows reward callback prints `StreamRS diagnostic.barrows` with the source. If the chest includes Ahrim pieces, the same observation includes only those stacks under `ahrim`. Remove the diagnostic rule and change the nonce to send only qualifying chests. [Supported sources and limits](design/07-rc-config-reference.md#activity-loot)
 
-### Cow and calf within ten seconds
-
-Serve [cow-and-calf.json](fixtures/cow-and-calf.json) or copy it over the running fixture's live config. Wait for `cow-and-calf-1` to become active. The recorder prints `Player completed cow-and-calf` once per event and participant when RuneLite reports adult and calf ground loot within 10 seconds inclusive, in either order. The interval uses the observation timestamps. Loot can arrive later than the death animation. No pickup is needed.
-
-The fixture recognizes paired rule IDs `pair.<seconds>.<tile>.a` and `pair.<seconds>.<tile>.b` with a window of 1–9999 seconds and a tile name using letters, digits, hyphens or underscores. Use mutually exclusive rules. Each side must come from a different observation under the same event, participant and matched config nonce. The server keeps pending matches and completions in memory until restart. Other rule IDs still score individually.
-
-### Cow and calf with equipment checks
-
-Serve [cow-gear.json](fixtures/cow-gear.json) from the updated recorder. Approve local NPC combat, equipment changes (including full worn snapshots), and NPC loot. Keep the charged Eye of Ayak (31113) equipped until damage registers on the calf and the charged toxic blowpipe (12926) until damage registers on the adult. Either order works. The two death observations must be at most ten seconds apart.
-
-Rule IDs extend the pair format with `.<weaponId>.<npcId>.hit` and `.<weaponId>.<npcId>.death`. A local positive hit with the required item in slot 3 must match a targeted NPC death within one game tick and two seconds, in the same session, world, world view and NPC index. This estimates kill attribution. Gear swaps during projectile travel or another player finishing the same target can affect it. Full equipment is sent to the local recorder. The diagnostic loot rules send only NPC ID and never award completion. Compare hit, death and loot output to identify missing callbacks. A weapon value of -1 means no weapon was available in the snapshot.
-
 ## Release candidate verification
 
 Use `fixtures/rc-reference.json` with the two-terminal launch above. To start with a clean RuneLite installation directory, create an empty directory and add `"-PruneliteHome=<directory>"` to `.\tools\dev.ps1 run`. This overrides RuneLite's home for that launch while the build still takes the client JARs from your launcher cache. Use a fresh `-PfixtureState=<directory>` to test clean StreamRS consent. Reuse both paths when checking restart or expiry.
