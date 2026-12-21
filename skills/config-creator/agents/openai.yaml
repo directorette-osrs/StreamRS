@@ -1,4 +1,0 @@
-interface:
-  display_name: "StreamRS Config Creator"
-  short_description: "Write and test StreamRS gameplay rules offline"
-  default_prompt: "Use $config-creator to build and verify a StreamRS event config for my bingo tile."

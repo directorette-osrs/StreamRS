@@ -13,10 +13,10 @@ Use [`$config-creator`](skills/config-creator/SKILL.md) to translate a gameplay 
 With JDK 11 and the local Gradle and RuneLite caches, run this in one PowerShell terminal from the repository root.
 
 ```powershell
-.\gradlew.bat --offline --quiet --console=plain "-PruneliteCache=$HOME\.runelite\repository2" checkConfig "-PconfigFile=skills/config-creator/assets/example.json" "-PcasesFile=skills/config-creator/assets/cases.json"
+.\tools\dev.ps1 check skills/config-creator/assets/example.json skills/config-creator/assets/cases.json
 ```
 
-Expect `StreamRS cases passed: 8`. Replace the paths to test your own files. Omit `-PcasesFile` to compile only. Add `-Ploopback` for a development fixture such as `fixtures/barrows.json`. The checker evaluates [synthetic inputs](skills/config-creator/references/checks.md#offline-checks) without starting RuneLite or contacting a receiver.
+Expect `StreamRS cases passed: 8`. Replace the paths to test your own files. Omit the cases file to compile only. Add `-Ploopback` for a development fixture such as `fixtures/barrows.json`. The checker evaluates [synthetic inputs](skills/config-creator/references/checks.md#offline-checks) without starting RuneLite or contacting a receiver.
 
 ## Run the development client
 
@@ -24,11 +24,14 @@ Use JDK 11. The build targets RuneLite **1.13.10**. Use `-PruneliteVersion=<vers
 
 | Command | What it does |
 | --- | --- |
-| `.\gradlew.bat test` | Runs the config, consent, and HTTP recorder integration tests. |
-| `configStub` Gradle task | Serves a JSON config, records POSTs, and saves screenshot attachments from a standalone loopback process. |
-| `run` Gradle task | Launches the development client with StreamRS installed. The filtered command below connects it to the fixture. |
+| `.\tools\dev.ps1 test` | Runs the config, consent, and HTTP recorder integration tests. |
+| `.\tools\dev.ps1 serve <fixture>` | Serves a JSON config, records POSTs, and saves screenshot attachments from a standalone loopback process. |
+| `.\tools\dev.ps1 run` | Launches the development client with StreamRS installed and connects it to the fixture. |
+| `.\tools\dev.ps1 check <config> [cases]` | Compiles a config and replays cases offline. |
+| `.\tools\dev.ps1 live-check` | Runs the [TLS live checks](design/live.md#automated-checks). |
+| `.\tools\dev.ps1 bump <version>` | Sets the plugin version. |
 
-On macOS and Linux, use `./gradlew`. To build against an existing RuneLite launcher cache, add `-PruneliteCache=<absolute path to repository2>`. The cache must contain the client, runtime API, and injected client JARs for the selected version.
+Extra arguments go to Gradle, so keep `-P` options quoted. On macOS and Linux, run the underlying `test`, `configStub`, `run` and `checkConfig` tasks with `./gradlew`. The build uses the RuneLite launcher cache in `~/.runelite/repository2` when it holds the client, runtime API, and injected client JARs for the selected version, and downloads them from the RuneLite repository otherwise. To use a cache elsewhere, add `-PruneliteCache=<absolute path to repository2>`.
 
 **Sharing is off by default.** Enter an HTTPS config URL and select **Load event**. Once logged in, select **Review sharing**, check the categories you want, and click **Allow until shown time**. The receiver gets a permission snapshot after approval. Use **Refresh config** to load new rules for the approved event.
 
@@ -37,34 +40,20 @@ On macOS and Linux, use `./gradlew`. To build against an existing RuneLite launc
 Start the fixture server in one terminal. Select `fixtures/screenshot.json` for the screenshot test or `fixtures/smoke.json` for the full filter test.
 
 ```powershell
-.\gradlew.bat --quiet --console=plain configStub "-PfixtureConfig=fixtures/screenshot.json" 2>&1 |
-    ForEach-Object {
-        if ($_ -is [System.Management.Automation.ErrorRecord]) {
-            [Console]::Error.WriteLine($_.ToString())
-        } elseif ($_ -match '^(StreamRS |POST |Player completed )') {
-            $_
-        }
-    }
+.\tools\dev.ps1 serve fixtures/screenshot.json
 ```
 
 Launch RuneLite in a second terminal. Its StreamRS sidebar starts with the specified config URL and a fresh local consent store.
 
 ```powershell
-.\gradlew.bat --quiet --console=plain run "-PruneliteCache=$env:USERPROFILE\.runelite\repository2" "-PfixtureUrl=http://127.0.0.1:8765/config" 2>&1 |
-    ForEach-Object {
-        if ($_ -is [System.Management.Automation.ErrorRecord]) {
-            [Console]::Error.WriteLine($_.ToString())
-        } elseif ($_ -match '^StreamRS ') {
-            $_
-        }
-    }
+.\tools\dev.ps1 run
 ```
 
 By default, the fixture rereads the served JSON on each POST. When the submitted nonce differs from the file's `configNonce`, the acknowledgment includes the file as `replacementConfig`. A heartbeat works even when no gameplay rule fires. Use a new nonce for changed content. Watch for a `config_receipt` with outcome `active` and the new `activeConfigNonce`. Expanded scope can require player approval. The optional `-PfixtureResponse` switches to explicit response options and disables automatic offers. **Refresh config** fetches the file directly if needed.
 
-For a live swap, copy `fixtures/fishing-loot.json` to `build/live-config.json` and use `-PfixtureConfig=build/live-config.json` in the server command. Once the client reports `fishing-1`, run `Copy-Item .\fixtures\redwood.json .\build\live-config.json -Force` from the repository root in another PowerShell window. Leave both processes running. After the receipt for `redwood-1`, a 350 Firemaking XP gain reports `redwood-burn`. This checks XP only.
+For a live swap, copy `fixtures/fishing-loot.json` to `build/live-config.json` and run `.\tools\dev.ps1 serve build/live-config.json`. Once the client reports `fishing-1`, run `Copy-Item .\fixtures\redwood.json .\build\live-config.json -Force` from the repository root in another PowerShell window. Leave both processes running. After the receipt for `redwood-1`, a 350 Firemaking XP gain reports `redwood-burn`. This checks XP only.
 
-To serve a different file or restart the server after a code change, press **Ctrl+C** in the server terminal and confirm with **Y** if prompted. Rerun the server command and wait for the next POST. If you use `-PfixturePort=8766`, match that port in both the config's `uploadUrl` and RuneLite's `-PfixtureUrl`. Watch the server terminal for POSTs and saved screenshot paths. RuneLite queues authorized uploads locally during a receiver outage within its delivery limits. Pass the same `-PfixtureState=<directory>` and `-PfixtureUrl` to replay that developer queue after restarting RuneLite. [Oak fixture](fixtures/oak.json) · [Bark fixture](fixtures/bark.json)
+To serve a different file or restart the server after a code change, press **Ctrl+C** in the server terminal and confirm with **Y** if prompted. Rerun the server command and wait for the next POST. If you add `"-PfixturePort=8766"` to `serve`, match that port in the config's `uploadUrl` and add `"-PfixtureUrl=http://127.0.0.1:8766/config"` to `run`. Watch the server terminal for POSTs and saved screenshot paths. RuneLite queues authorized uploads locally during a receiver outage within its delivery limits. Pass the same `-PfixtureState=<directory>` and `-PfixtureUrl` to replay that developer queue after restarting RuneLite. [Oak fixture](fixtures/oak.json) · [Bark fixture](fixtures/bark.json)
 
 ### VarPlayer changes
 
@@ -92,7 +81,7 @@ Rule IDs extend the pair format with `.<weaponId>.<npcId>.hit` and `.<weaponId>.
 
 ## Release candidate verification
 
-Use `fixtures/rc-reference.json` with the two-terminal launch above. To start with a clean RuneLite installation directory, create an empty directory and pass `-PruneliteHome=<directory>` to the `run` task. This overrides RuneLite's home for that launch while `-PruneliteCache` still supplies the installed client JARs. Use a fresh `-PfixtureState=<directory>` to test clean StreamRS consent. Reuse both paths when checking restart or expiry.
+Use `fixtures/rc-reference.json` with the two-terminal launch above. To start with a clean RuneLite installation directory, create an empty directory and add `"-PruneliteHome=<directory>"` to `.\tools\dev.ps1 run`. This overrides RuneLite's home for that launch while the build still takes the client JARs from your launcher cache. Use a fresh `-PfixtureState=<directory>` to test clean StreamRS consent. Reuse both paths when checking restart or expiry.
 
 For a live run with an existing RuneLite login setup, omit `-PruneliteHome` and use a dedicated `-PfixtureState` directory. Log into the game in the Gradle-launched client. RuneLite provides a Jagex account panel in developer mode if the client needs its initial login setup. [RuneLite Jagex account setup](https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts)
 
@@ -116,7 +105,7 @@ For response-config and restart checks, start the server with `-PfixtureResponse
 
 ## Alpha RuneLite verification
 
-Run the replay tests with `./gradlew test --tests io.streamrs.StreamSessionTest` or use `gradlew.bat` on Windows. The tests load [the smoke config](fixtures/smoke.json) through the normal config compiler, approve its categories, replay RuneLite inputs, and inspect the recorded submissions. They cover `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, and `matches`, including typed captures, matching and ignored inputs, and selected fields. The inventory replay also changes the target from oak to willow through a config refresh.
+Run the replay tests with `.\tools\dev.ps1 test --tests io.streamrs.StreamSessionTest`, or `./gradlew test --tests io.streamrs.StreamSessionTest` on macOS and Linux. The tests load [the smoke config](fixtures/smoke.json) through the normal config compiler, approve its categories, replay RuneLite inputs, and inspect the recorded submissions. They cover `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, and `matches`, including typed captures, matching and ignored inputs, and selected fields. The inventory replay also changes the target from oak to willow through a config refresh.
 
 To exercise the filters with live gameplay, follow the two-terminal launch above and serve `fixtures/smoke.json`.
 
@@ -145,7 +134,7 @@ Run both loot checks with Loot Tracker disabled. Check that repeated matching ca
 
 Use `"schemaVersion": 1, "catalogVersion": 2` and a new nonce for HTTPS rules covering all eleven event types. See the [machine-readable HTTPS catalog](design/catalog-v2.json) and [Fishing and loot example](fixtures/fishing-loot.json). For remote use, replace the example's loopback upload URL with your approved HTTPS endpoint. Changing catalog versions requires separate sharing approval and clears the old delivery queue on approval. Version 1 retains the original Forestry restriction over HTTPS.
 
-For local testing, use `-PfixtureConfig=fixtures/fishing-loot.json` in the server command above. After login and the initial snapshot, wait a game tick and catch shrimp. A Fishing XP increase reports `fishing`. The exact success message can independently report `catch`. A ground loot notification with at least 10 coins in one stack reports `coins`. The kill-count pattern illustrates numeric captures using synthetic text.
+For local testing, run `.\tools\dev.ps1 serve fixtures/fishing-loot.json`. After login and the initial snapshot, wait a game tick and catch shrimp. A Fishing XP increase reports `fishing`. The exact success message can independently report `catch`. A ground loot notification with at least 10 coins in one stack reports `coins`. The kill-count pattern illustrates numeric captures using synthetic text.
 
 The following evidence combinations are available only in the loopback development launch. Omit evidence in HTTPS configs.
 

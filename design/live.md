@@ -54,14 +54,7 @@ py -3 tools/live.py build/live-demo.json --port 8877 --drop
 
 ```powershell
 $env:JAVA_HOME = "$HOME\.jdks\temurin-11.0.26"
-.\gradlew.bat --quiet --console=plain run "-PruneliteCache=$HOME\.runelite\repository2" "-PfixtureUrl=http://127.0.0.1:8877/config" "-PfixtureState=build/live-state" 2>&1 |
-    ForEach-Object {
-        if ($_ -is [System.Management.Automation.ErrorRecord]) {
-            [Console]::Error.WriteLine($_.ToString())
-        } elseif ($_ -match '^StreamRS ') {
-            $_
-        }
-    }
+.\tools\dev.ps1 run "-PfixtureUrl=http://127.0.0.1:8877/config" "-PfixtureState=build/live-state"
 ```
 
 **Terminal 3** can switch from willow to oak once the first submission arrives. Watch terminal 1 for the activation receipt. A willow observation before the switch exercises the lost acknowledgment. Check the duplicate and observation counts after recovery.
@@ -76,7 +69,7 @@ Invoke-RestMethod http://127.0.0.1:8877/stats
 Run this in one PowerShell terminal from the repository root. The script uses Python 3, Git for Windows OpenSSL, JDK 11 and the RuneLite launcher cache. It creates a two-day loopback certificate under build and uses a separate trust store only for the test JVM. The checks start their own receivers on free ports. The ordinary Gradle test task does not need Python.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\tools\check-live.ps1
+powershell -ExecutionPolicy Bypass -File .\tools\dev.ps1 live-check
 ```
 
 The functional run compares permission order, one matching observation and a completed Count window. It interrupts WSS after commit, restarts against the same journal during the outage, checks another account, then replays. Idle offers exercise rejection, activation, the next match, scope expansion and transport change.
