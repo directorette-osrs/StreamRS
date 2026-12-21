@@ -1,6 +1,6 @@
 # Live delivery
 
-The player enters an HTTPS config URL as before. To opt in, use config `schemaVersion` 2 and an `uploadUrl` such as `wss://bingo.example/live`. Use that same destination in any Webhook callbacks. Schema 1 still selects HTTPS POST. The [example](../fixtures/live.json) uses development-only loopback WS. Both versions keep their catalog rules. Production disallows evidence. Development can send eligible JSON container evidence over WS with consent. Multipart screenshots require the HTTP fixture.
+The player enters an HTTPS config URL as before. To opt in, use config `schemaVersion` 2 and an `uploadUrl` such as `wss://bingo.example/live`. Use that same destination in any Webhook callbacks. Schema 1 still selects HTTPS POST. The [example](../fixtures/live.json) uses development-only loopback WS. Both versions keep their catalog rules. Eligible JSON container evidence can travel over WSS with consent. Screenshots are multipart attachments and require HTTPS delivery (schema 1).
 
 The review dialog shows the canonical destination including path and query. Changing scheme, host, port, path, query, event ID or catalog requires approval. Approving a different binding discards the old queue. The client never falls back to another endpoint on failure. WSS uses the JDK WebSocket client with standard TLS checks and redirects disabled.
 

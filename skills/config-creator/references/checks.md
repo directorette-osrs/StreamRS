@@ -28,9 +28,9 @@ Use one `callback` instead of `output`. Choose windows only if delayed updates a
 
 Use integer seconds 60–3600 aligned to the Unix epoch, inclusive start and exclusive end. Empty windows send nothing. Missing selected fields contribute nothing. Replacing a config, restarting or losing approval can discard open windows. Never combine immediate and summary credit for the same goal. A summary has a lower-case callback name and one `ruleId`. Verify support in the receiver.
 
-## Loopback and evidence
+## Evidence and loopback fixtures
 
-For the development launch with literal loopback selection, config source and upload endpoint, use `127.0.0.1` or `[::1]`. HTTP matches schema 1 and WS matches schema 2. Never send production tokens to a fixture. For evidence, use only eligible immediate rules with local consent and include each evidence category in `offeredCategories`. HTTP is required for `screenshot` and its optional `watermark` (category `screenshots`). JSON `equipment` and `inventory` evidence share full container snapshots even over WS. Check the exact predicate requirements in `design/07-rc-config-reference.md` and `ObservationType.allows`. Evidence requests do not guarantee capture.
+For the test launcher's loopback fixtures, use `127.0.0.1` or `[::1]`. HTTP matches schema 1 and WS matches schema 2. Never send production tokens to a fixture. Any approved receiver can request evidence. Use only eligible immediate rules with local consent and include each evidence category in `offeredCategories`. Schema 1 delivery is required for `screenshot` and its optional `watermark` (category `screenshots`). JSON `equipment` and `inventory` evidence share full container snapshots even over WS. Check the exact predicate requirements in `design/07-rc-config-reference.md` and `ObservationType.allows`. Evidence requests do not guarantee capture.
 
 ## Offline checks
 
