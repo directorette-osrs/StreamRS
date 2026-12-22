@@ -1,5 +1,6 @@
  
   
+ (
  (available)
  (oldest 
  (requested)
@@ -7,8 +8,10 @@
  may send 
  sharing 
 , 
+. Retrying.
 .\n
 4 MiB per submission, and 16 MiB per rolling hour.\n
+: 
 : off in plugin settings\n
 : on in plugin settings\n
 A damaged or oversized queued gameplay message was discarded.
@@ -197,7 +200,7 @@ VarPlayer changes
 Varbit changes
 View exact fields and limits
 Watermark requires a screenshot on the same rule
-WebSocket disconnected. Retrying.
+WebSocket disconnected
 Webhook URL must match the config upload URL
 Webhook template is nested too deeply
 You get (?:some|an) (?:(?:oak|willow|teak|maple|mahogany|yew|magic|arctic pine|redwood|juniper|achey|hollow) )?logs?\\.
@@ -234,25 +237,32 @@ approval saved. All categories are blocked.
 arctic pine
 are never shared. Changing a setting later also changes what this server may use, and the server is told.\n
 backpack changes
+binary message
 check-ins also report whether Loot Tracker is active.\n\n
+closed by server (code 
 config loaded (
+connect failed: 
 connected
 connecting
 could not close the local delivery queue.
 equipment changes
+error: 
 from_region_id to_region_id
 game messages
 in the StreamRS plugin settings.
 individual matches or summarize matches over time. The server receives your initial permissions, 
+invalid receipt: 
 item_id count_before count_after delta
 local NPC combat
 may reveal message content. Message text is never sent as a field.\n\n
+no reply within 15 seconds
 npc_id npc_index world_view_id world tick
 npc_id npc_index world_view_id world tick hitsplat_type amount
 offline
 permission changes, and outcomes of replacement configs it sends. Periodic check-ins send the plugin 
 plugin enabled.
 region changes
+response too large
 retrying
 screenshot omitted: 
 screenshot omitted: a capture was already pending.
@@ -260,6 +270,7 @@ screenshot omitted: capture was unavailable.
 screenshot omitted: the capture budget was spent.
 screenshot omitted: the capture could not be scheduled.
 screenshot omitted: the capture expired or sharing changed.
+send failed: 
 sent after RuneLite restarts while this account's approval is still valid.
 sharing approved for 
 sharing is off for this account. Select Review sharing to approve categories.

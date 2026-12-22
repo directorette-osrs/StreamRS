@@ -1160,7 +1160,7 @@ final class StreamSession
             {
                 if (elapsed - socketDeadline >= 0)
                 {
-                    disconnected(socket);
+                    disconnected(socket, "no reply within 15 seconds");
                 }
                 return;
             }
@@ -1437,6 +1437,11 @@ final class StreamSession
 
     synchronized void disconnected(LiveSocket source)
     {
+        disconnected(source, null);
+    }
+
+    synchronized void disconnected(LiveSocket source, String reason)
+    {
         if (socket == source)
         {
             closeSocket();
@@ -1444,7 +1449,7 @@ final class StreamSession
             if (partition != null && approval(active) != null)
             {
                 retry(partition, 0);
-                diagnostics.accept("WebSocket disconnected. Retrying.");
+                diagnostics.accept("WebSocket disconnected" + (reason == null ? "" : " (" + reason + ")") + ". Retrying.");
             }
         }
     }
@@ -1504,7 +1509,7 @@ final class StreamSession
         }
         catch (IOException | IllegalArgumentException error)
         {
-            disconnected(source);
+            disconnected(source, "invalid receipt: " + error.getMessage());
         }
     }
 
