@@ -25,6 +25,8 @@ final class EventConfig
     static final int MAX_CONFIG_BYTES = 64 * 1024;
     private static final int MAX_RULES = 64;
     private static final int MAX_RULES_PER_EVENT = 16;
+    private static final Set<String> LIST_FIELDS = Set.of("item_id", "npc_id", "varbit_id", "varplayer_id",
+        "from_region_id", "to_region_id");
     private static final int MAX_PROJECTIONS = 16;
     private static final int MAX_PATH_SEGMENTS = 4;
     private static final Set<String> MESSAGE_TYPES = Set.of("GAMEMESSAGE", "SPAM");
@@ -171,13 +173,10 @@ final class EventConfig
             if (extended && type.maxFields.has("items") && (field.equals("item_id") || field.equals("quantity")))
             {
                 Wire.require(!clause.has("captures"), "Captures require a regex");
-                if (type == ObservationType.ACTIVITY_LOOT && field.equals("item_id") && op.equals("in"))
+                if (op.equals("in"))
                 {
-                    Set<Integer> ids = new LinkedHashSet<>();
-                    for (JsonElement idValue : Wire.array(clause.get("value"), 1, 64))
-                    {
-                        ids.add(Wire.integer(idValue, 1, Integer.MAX_VALUE));
-                    }
+                    Wire.require(field.equals("item_id"), "Unsupported filter field");
+                    Set<Integer> ids = idList(clause.get("value"));
                     stackConditions.add(stack -> ids.contains(stack.get("itemId").getAsInt()));
                 }
                 else
@@ -191,6 +190,13 @@ final class EventConfig
                 && (field.equals("quantity") || field.equals("item_kind"));
             JsonPrimitive fieldType = capture ? type.maxFields.getAsJsonPrimitive(field)
                 : type.filterField(field).getAsJsonPrimitive();
+            if (op.equals("in"))
+            {
+                Wire.require(LIST_FIELDS.contains(field) && fieldType.isNumber(), "Unsupported filter field");
+                Set<Integer> ids = idList(clause.get("value"));
+                conditions.add(fields -> fields.has(field) && ids.contains(fields.get(field).getAsInt()));
+                continue;
+            }
             if (op.equals("matches"))
             {
                 String target = Wire.string(clause.get("value"), 256);
@@ -366,6 +372,16 @@ final class EventConfig
         Wire.require(type.maxFields.has(field) && (type != ObservationType.GAME_MESSAGE
             || field.equals("message_type") || captured.contains(field)), "Unsupported output field");
         return field;
+    }
+
+    private static Set<Integer> idList(JsonElement value)
+    {
+        Set<Integer> ids = new LinkedHashSet<>();
+        for (JsonElement id : Wire.array(value, 1, 64))
+        {
+            ids.add(Wire.integer(id, 1, Integer.MAX_VALUE));
+        }
+        return ids;
     }
 
     private static boolean impliesPositive(String op, int value)
