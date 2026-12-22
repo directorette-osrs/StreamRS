@@ -32,7 +32,7 @@ final class LiveSocket implements WebSocket.Listener
         connecting.whenComplete((opened, error) -> {
             if (error != null)
             {
-                session.disconnected(this);
+                session.disconnected(this, "connect failed: " + describe(error));
             }
         });
     }
@@ -47,7 +47,7 @@ final class LiveSocket implements WebSocket.Listener
         socket.sendText(message, true).whenComplete((ignored, error) -> {
             if (error != null)
             {
-                session.disconnected(this);
+                session.disconnected(this, "send failed: " + describe(error));
             }
         });
     }
@@ -84,7 +84,7 @@ final class LiveSocket implements WebSocket.Listener
     {
         if (data.length() > DeliveryProtocol.MAX_RESPONSE_BYTES - text.length())
         {
-            session.disconnected(this);
+            session.disconnected(this, "response too large");
             return null;
         }
         text.append(data);
@@ -101,20 +101,33 @@ final class LiveSocket implements WebSocket.Listener
     @Override
     public CompletionStage<?> onBinary(WebSocket source, ByteBuffer data, boolean last)
     {
-        session.disconnected(this);
+        session.disconnected(this, "binary message");
         return null;
     }
 
     @Override
     public CompletionStage<?> onClose(WebSocket source, int code, String reason)
     {
-        session.disconnected(this);
+        session.disconnected(this, "closed by server (code " + code + ")");
         return null;
     }
 
     @Override
     public void onError(WebSocket source, Throwable error)
     {
-        session.disconnected(this);
+        session.disconnected(this, "error: " + describe(error));
+    }
+
+    // A short cause for the player. URLs are removed so a receiver address never appears in diagnostics.
+    private static String describe(Throwable error)
+    {
+        Throwable cause = error;
+        while (cause.getCause() != null && cause.getCause() != cause)
+        {
+            cause = cause.getCause();
+        }
+        String text = cause.getClass().getSimpleName() + (cause.getMessage() == null ? "" : ": " + cause.getMessage());
+        text = text.replaceAll("\\S+://\\S+", "<url>");
+        return text.length() > 120 ? text.substring(0, 120) : text;
     }
 }
