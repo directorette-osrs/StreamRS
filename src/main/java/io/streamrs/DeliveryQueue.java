@@ -163,6 +163,7 @@ final class DeliveryQueue
                     JsonObject attempted = new JsonObject();
                     attempted.addProperty("id", batch.id);
                     attempted.addProperty("nonce", batch.nonce);
+                    attempted.addProperty("playerName", batch.playerName);
                     attempted.addProperty("createdAt", batch.createdAt.toString());
                     JsonArray ids = new JsonArray();
                     batch.members.forEach(record -> ids.add(record.id()));
@@ -280,7 +281,7 @@ final class DeliveryQueue
         {
             Wire.require(saved.getAsJsonPrimitive("requiresReview").isBoolean(), "Invalid review state");
         }
-        partition.reapprove = store.requiresReview(key) || saved.has("requiresReview") && saved.get("requiresReview").getAsBoolean();
+        partition.reapprove |= store.requiresReview(key) || saved.has("requiresReview") && saved.get("requiresReview").getAsBoolean();
         if (saved.has("configReceipts"))
         {
             for (var value : Wire.array(saved.get("configReceipts"), 0, CONFIG_RECEIPT_HISTORY))
@@ -351,7 +352,8 @@ final class DeliveryQueue
         if (active != null && saved.has("batch"))
         {
             JsonObject batch = Wire.object(saved.get("batch"));
-            if (active.nonce.equals(Wire.token(batch.get("nonce"))))
+            // A batch saved before the name was sent has no name: its records get a new submission.
+            if (batch.has("playerName") && active.nonce.equals(Wire.token(batch.get("nonce"))))
             {
                 List<String> members = new ArrayList<>();
                 for (var id : Wire.array(batch.get("ids"), 1, 64))
@@ -364,7 +366,8 @@ final class DeliveryQueue
                     if (prefix.stream().allMatch(record -> record.attempted)
                         && members.equals(prefix.stream().map(Record::id).collect(Collectors.toList())))
                     {
-                        partition.batch = DeliveryProtocol.prepare(active, approval.participant, prefix,
+                        partition.batch = DeliveryProtocol.prepare(active, approval.participant, owner,
+                            Wire.string(batch.get("playerName"), 64), prefix,
                             DeliveryJournal.timestamp(Wire.string(batch.get("createdAt"), 64)),
                             DeliveryJournal.uuid(Wire.string(batch.get("id"), 36)).toString());
                     }
@@ -531,6 +534,13 @@ final class DeliveryQueue
             this.event = event;
             this.receiver = receiver;
             this.heartbeatAt = heartbeatAt;
+            // Approvals given before the name and account hash were sent do not cover them.
+            this.reapprove = !approval.identity;
+        }
+
+        long owner()
+        {
+            return owner;
         }
     }
 }

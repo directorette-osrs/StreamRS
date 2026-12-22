@@ -29,19 +29,24 @@ final class DeliveryProtocol
     {
     }
 
-    static Batch prepare(EventConfig config, UUID participant, List<Record> pending, Instant time)
+    static Batch prepare(EventConfig config, UUID participant, long accountHash, String playerName,
+        List<Record> pending, Instant time)
     {
-        return prepare(config, participant, pending, time, UUID.randomUUID().toString());
+        return prepare(config, participant, accountHash, playerName, pending, time, UUID.randomUUID().toString());
     }
 
-    static Batch prepare(EventConfig config, UUID participant, List<Record> pending, Instant time, String id)
+    static Batch prepare(EventConfig config, UUID participant, long accountHash, String playerName,
+        List<Record> pending, Instant time, String id)
     {
+        String name = playerName.replace('\u00A0', ' ');
         JsonObject envelope = new JsonObject();
         envelope.addProperty("schemaVersion", 1);
         envelope.addProperty("submissionId", id);
         envelope.addProperty("createdAt", time.toString());
         envelope.addProperty("eventId", config.eventId);
         envelope.addProperty("participantId", participant.toString());
+        envelope.addProperty("playerName", name);
+        envelope.addProperty("accountHash", Long.toString(accountHash));
         envelope.addProperty("configNonce", config.nonce);
         JsonArray messages = new JsonArray();
         envelope.add("messages", messages);
@@ -83,7 +88,7 @@ final class DeliveryProtocol
             }
             body = parts.build();
         }
-        return new Batch(id, config.nonce, time, List.copyOf(members), body, images, EventConfig.isSocket(config.uploadUrl) ? text : null);
+        return new Batch(id, config.nonce, name, time, List.copyOf(members), body, images, EventConfig.isSocket(config.uploadUrl) ? text : null);
     }
 
     static ReceiptResponse receipts(Batch batch, byte[] bytes) throws IOException
@@ -351,6 +356,7 @@ final class DeliveryProtocol
     {
         final String id;
         final String nonce;
+        final String playerName;
         final Instant createdAt;
         final List<Record> members;
         private final RequestBody body;
@@ -358,10 +364,11 @@ final class DeliveryProtocol
         final int screenshots;
         final String text;
 
-        Batch(String id, String nonce, Instant createdAt, List<Record> members, RequestBody body, int screenshots, String text)
+        Batch(String id, String nonce, String playerName, Instant createdAt, List<Record> members, RequestBody body, int screenshots, String text)
         {
             this.id = id;
             this.nonce = nonce;
+            this.playerName = playerName;
             this.createdAt = createdAt;
             this.members = members;
             this.body = body;

@@ -57,7 +57,8 @@ An aggregate-only rule contributes before observation admission. It emits one su
 | Field or message | Meaning |
 | --- | --- |
 | `submissionId`, `createdAt` | Stable ID and UTC creation time of the prepared request. Retry the unchanged envelope with the same ID and time. A changed members list or active nonce creates a new envelope ID and time. |
-| `eventId`, `participantId`, `configNonce` | Consumer event, random participant UUID scoped to the approval binding, and active config nonce at envelope preparation. The account key stays local. |
+| `eventId`, `participantId`, `configNonce` | Consumer event, random participant UUID scoped to the approval binding, and active config nonce at envelope preparation. |
+| `playerName`, `accountHash` | The player's current username, with non-breaking spaces changed to normal spaces, and RuneLite's signed 64-bit account hash as a decimal string. A string avoids the precision loss a JSON number has in JavaScript. A rename keeps the hash, so match players by `accountHash`. Both are always sent. The player approves them with the rest of the sharing, and an approval given before this field existed has to be renewed. A batch saved across a restart resends the same name. |
 | `observation` | Stable message ID, UTC capture time, session ID and sequence, the event type, the matched config nonce, matching rule IDs, projections keyed by those IDs, and available authorized evidence. |
 | `aggregate_summary` | The event type, rule ID, lower-case callback, config nonce for the window, window bounds, and typed value. A distinct summary also has `truncated`. |
 | `permission_snapshot` | Initial permission state for all disclosed categories or a full resync after scope expansion or reapproval. |
@@ -79,6 +80,8 @@ This JSON-only body follows the public forestry config and contains the original
   "createdAt": "2026-12-11T14:31:05Z",
   "eventId": "forestry-demo",
   "participantId": "23e832b9-f418-4931-9cd9-1a7cdcbd4943",
+  "playerName": "Example Player",
+  "accountHash": "-8421398160211398125",
   "configNonce": "forestry-1",
   "messages": [
     {
@@ -594,13 +597,15 @@ The following Draft 2020-12 schema checks wire shapes. Use the definitions for f
     "submission": {
       "type": "object",
       "required": ["schemaVersion", "submissionId", "createdAt", "eventId",
-                   "participantId", "configNonce", "messages"],
+                   "participantId", "playerName", "accountHash", "configNonce", "messages"],
       "properties": {
         "schemaVersion": {"$ref": "#/$defs/version"},
         "submissionId": {"$ref": "#/$defs/uuid"},
         "createdAt": {"$ref": "#/$defs/time"},
         "eventId": {"$ref": "#/$defs/token"},
         "participantId": {"$ref": "#/$defs/uuid"},
+        "playerName": {"type": "string", "minLength": 1, "maxLength": 64},
+        "accountHash": {"type": "string", "pattern": "^-?[0-9]{1,19}$"},
         "configNonce": {"$ref": "#/$defs/token"},
         "messages": {
           "type": "array", "minItems": 1, "maxItems": 64,

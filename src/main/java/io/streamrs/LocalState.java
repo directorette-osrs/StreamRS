@@ -92,7 +92,7 @@ final class LocalState
         try
         {
             String[] fields = saved.split(" ", -1);
-            if (fields.length == 5 || fields.length == 6)
+            if (fields.length >= 5 && fields.length <= 7)
             {
                 long sequence = Long.parseLong(fields[3]);
                 if (sequence >= 1 && sequence < 9_007_199_254_740_991L)
@@ -102,8 +102,10 @@ final class LocalState
                         ? Set.of() : Set.of(fields[5].split(","));
                     Wire.require(Set.of("equipment", "inventory").containsAll(containers)
                         && permissions.keySet().containsAll(containers), "Invalid stored evidence scope");
+                    // Approvals saved before the name and account hash were sent lack the last field.
                     return new Approval(UUID.fromString(fields[0]), Instant.parse(fields[1]),
-                        permissions, sequence, UUID.fromString(fields[4]), containers);
+                        permissions, sequence, UUID.fromString(fields[4]), containers,
+                        fields.length == 7 && fields[6].equals("identity"));
                 }
             }
         }
@@ -118,7 +120,7 @@ final class LocalState
     {
         updated.setProperty("approval." + binding, approval.participant + " " + approval.expires +
             " " + encodePermissions(approval.permissions) + " " + approval.sequence + " " + approval.selection
-            + " " + String.join(",", approval.containerScope));
+            + " " + String.join(",", approval.containerScope) + (approval.identity ? " identity" : " -"));
     }
 
     Map<String, String> queues()
@@ -263,15 +265,18 @@ final class LocalState
         final long sequence;
         final UUID selection;
         final Set<String> containerScope;
+        /** Whether the player agreed to send the username and account hash. */
+        final boolean identity;
 
         Approval(UUID participant, Instant expires, Map<String, Boolean> permissions, long sequence, UUID selection)
         {
-            this(participant, expires, permissions, sequence, selection, Set.of());
+            this(participant, expires, permissions, sequence, selection, Set.of(), true);
         }
 
         Approval(UUID participant, Instant expires, Map<String, Boolean> permissions, long sequence, UUID selection,
-            Set<String> containerScope)
+            Set<String> containerScope, boolean identity)
         {
+            this.identity = identity;
             this.participant = participant;
             this.expires = expires;
             this.permissions = java.util.Collections.unmodifiableMap(new TreeMap<>(permissions));

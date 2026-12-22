@@ -99,7 +99,7 @@ The client preserves observation capture order and permission change order withi
 | Boundary | Enforced behavior |
 | --- | --- |
 | Config publisher to plugin | Bounded strict parsing and per-event validators. The config can select reviewed Java behaviors and typed fields. |
-| Account to account | Approval and queue data are partitioned locally by account, event, and receiver. The consumer sees an opaque per-event participant ID. |
+| Account to account | Approval and queue data are partitioned locally by account, event, and receiver. The consumer sees a per-event random participant ID, plus the player name and RuneLite account hash the player approved. |
 | Plugin to receiver | HTTPS and exact locally approved URL, with redirects disabled. Literal loopback HTTP is accepted only by the test launcher, which is not part of the plugin. |
 | Frame to evidence | Player-selected chat widgets are hidden for the next rendered frame and restored after capture. Omit evidence when the frame or chat visibility cannot be verified. |
 | Plugin to consumer application | The protocol reports observed activity. Consumers own decisions about attribution, verification, storage, and onward disclosure. |

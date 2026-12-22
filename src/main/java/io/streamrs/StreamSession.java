@@ -547,7 +547,7 @@ final class StreamSession
             previous.containerScope.stream().filter(permissions::containsKey).forEach(containers::add);
         }
         Approval next = new Approval(previous == null ? UUID.randomUUID() : previous.participant, expires, permissions,
-            previous == null ? 1 : previous.sequence + 1, store.selection(), containers);
+            previous == null ? 1 : previous.sequence + 1, store.selection(), containers, true);
         cancelUpload();
         Map<String, Partition> previousPartitions = new HashMap<>(queue.partitions);
         Partition old = queue.partitions.get(key);
@@ -631,7 +631,7 @@ final class StreamSession
         Map<String, Boolean> permissions = new HashMap<>(approval.permissions);
         permissions.put(category, allowed);
         Approval next = new Approval(approval.participant, approval.expires, permissions, revision, approval.selection,
-            approval.containerScope);
+            approval.containerScope, approval.identity);
         cancelUpload();
         if (!allowed)
         {
@@ -641,7 +641,7 @@ final class StreamSession
         if (partition == null)
         {
             partition = newPartition(new Approval(approval.participant, approval.expires, approval.permissions,
-                revision - 1, approval.selection, approval.containerScope), active);
+                revision - 1, approval.selection, approval.containerScope, approval.identity), active);
             queue.partitions.put(key, partition);
             snapshot(partition);
         }
@@ -696,7 +696,7 @@ final class StreamSession
         queue.countDiscarded(queue.partitions.remove(key));
         queue.dirty = true;
         if (queue.persist(key, new Approval(previous.participant, Instant.EPOCH, previous.permissions,
-            previous.sequence + 1, previous.selection, previous.containerScope), false, null))
+            previous.sequence + 1, previous.selection, previous.containerScope, previous.identity), false, null))
         {
             status = "Sharing stopped. Queued data cleared.";
         }
@@ -1112,7 +1112,7 @@ final class StreamSession
         if (partition == null)
         {
             Approval resumed = new Approval(approval.participant, approval.expires, approval.permissions,
-                approval.sequence + 1, approval.selection, approval.containerScope);
+                approval.sequence + 1, approval.selection, approval.containerScope, approval.identity);
             partition = newPartition(resumed, active);
             queue.partitions.put(key, partition);
             snapshot(partition);
@@ -1188,7 +1188,12 @@ final class StreamSession
         }
         if (partition.batch == null || !partition.batch.nonce.equals(active.nonce))
         {
-            partition.batch = DeliveryProtocol.prepare(active, approval.participant, partition.records, now);
+            if (accountName == null || !account.equals(partition.owner()))
+            {
+                return;
+            }
+            partition.batch = DeliveryProtocol.prepare(active, approval.participant, partition.owner(), accountName,
+                partition.records, now);
         }
         Batch batch = partition.batch;
         if (batch == null || !attempts.allows(elapsed, 1) || !outbound.allows(elapsed, batch.bytes)
