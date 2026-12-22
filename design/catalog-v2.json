@@ -24,6 +24,8 @@
     ],
     "stackArray": []
   },
+  "listOperators": {"in": {"type": "integerArray", "minItems": 1, "maxItems": 64, "minimum": 1,
+    "fields": ["item_id", "npc_id", "varbit_id", "varplayer_id", "from_region_id", "to_region_id"]}},
   "ruleCallbacks": [
     "Count",
     "Webhook"
@@ -112,7 +114,6 @@
       },
       "filterOnly": ["item_id", "quantity"],
       "sameStack": {"item_id": "itemId", "quantity": "quantity"},
-      "additionalOperators": {"item_id": {"in": {"type": "integerArray", "minItems": 1, "maxItems": 64, "minimum": 1}}},
       "projectMatchingStacksOnly": true,
       "sources": [
         "barrows", "chambers_of_xeric", "theatre_of_blood", "tombs_of_amascut",

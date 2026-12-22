@@ -253,7 +253,7 @@ The following Draft 2020-12 schema checks wire shapes. Use the definitions for f
         },
         {
           "if": {"properties": {"op": {"const": "in"}}},
-          "then": {"properties": {"field": {"const": "item_id"}, "value": {"type": "array"}}},
+          "then": {"properties": {"field": {"enum": ["item_id", "npc_id", "varbit_id", "varplayer_id", "from_region_id", "to_region_id"]}, "value": {"type": "array"}}},
           "else": {"properties": {"value": {"not": {"type": "array"}}}}
         },
         {
