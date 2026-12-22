@@ -274,6 +274,116 @@ public class StreamSessionTest
     }
 
     @Test
+    public void envelopeCarriesTheCurrentNameAndAccountHashAndARestartedBatchIsIdentical() throws Exception
+    {
+        load(oakConfig("first", UPLOAD), CONFIG, "first");
+        approve();
+        flush();
+        JsonObject initial = take().envelope;
+        assertEquals("First player", initial.get("playerName").getAsString());
+        assertEquals("42", initial.get("accountHash").getAsString());
+
+        session.setAccount(42L, "Renamed\u00A0player");
+        observe("SPAM", OAK);
+        recorder.loseNextAcknowledgment = true;
+        flush();
+        JsonObject renamed = take().envelope;
+        assertEquals("Renamed player", renamed.get("playerName").getAsString());
+        assertEquals("42", renamed.get("accountHash").getAsString());
+        assertEquals(initial.get("participantId"), renamed.get("participantId"));
+
+        session.suspend();
+        session = new StreamSession(new LocalState(directory), http, time, time::nanos);
+        session.start();
+        session.setAccount(42L, "Third name");
+        await(() -> session.view().active != null && session.view().status.isEmpty());
+        session.pump();
+        flush();
+        assertEquals(renamed, take().envelope);
+    }
+
+    @Test
+    public void aSavedBatchWithoutANameIsRebuiltUnderANewSubmissionWithTheSameRecords() throws Exception
+    {
+        load(oakConfig("first", UPLOAD), CONFIG, "first");
+        approve();
+        flush();
+        take();
+        observe("SPAM", OAK);
+        recorder.loseNextAcknowledgment = true;
+        flush();
+        JsonObject first = take().envelope;
+        String key = LocalState.binding(42L, FixtureEndpoint.parse(CONFIG), session.view().active);
+        session.suspend();
+
+        LocalState state = new LocalState(directory);
+        JsonObject queue = Wire.object(java.util.Base64.getDecoder().decode(state.queues().get(key)));
+        queue.getAsJsonObject("batch").remove("playerName");
+        state.commitDelivery(Map.of(key, java.util.Base64.getEncoder().encodeToString(Wire.bytes(queue.toString()))),
+            key, state.approval(key), false, null);
+
+        session = new StreamSession(new LocalState(directory), http, time, time::nanos);
+        session.start();
+        session.setAccount(42L, "First player");
+        await(() -> session.view().active != null && session.view().status.isEmpty());
+        session.pump();
+        flush();
+        JsonObject retry = take().envelope;
+        assertNotEquals(first.get("submissionId"), retry.get("submissionId"));
+        assertEquals(first.get("messages"), retry.get("messages"));
+    }
+
+    @Test
+    public void anApprovalSavedWithoutTheIdentityNoticePausesSharingUntilApprovedAgain() throws Exception
+    {
+        load(oakConfig("first", UPLOAD), CONFIG, "first");
+        approve();
+        flush();
+        String participant = take().envelope.get("participantId").getAsString();
+        String key = LocalState.binding(42L, FixtureEndpoint.parse(CONFIG), session.view().active);
+        long sequence = session.view().approval.sequence;
+        session.suspend();
+
+        java.util.Properties saved = new java.util.Properties();
+        Path file = directory.resolve("streamrs-consent.properties");
+        try (var input = Files.newInputStream(file))
+        {
+            saved.load(input);
+        }
+        String[] fields = saved.getProperty("approval." + key).split(" ", -1);
+        assertEquals(7, fields.length);
+        for (int count : new int[] {5, 6})
+        {
+            saved.setProperty("approval." + key, String.join(" ", java.util.Arrays.copyOf(fields, count)));
+            try (var output = Files.newOutputStream(file))
+            {
+                saved.store(output, null);
+            }
+            LocalState.Approval old = new LocalState(directory).approval(key);
+            assertFalse(old.identity);
+            assertEquals(participant, old.participant.toString());
+            assertEquals(sequence, old.sequence);
+        }
+
+        session = new StreamSession(new LocalState(directory), http, time, time::nanos);
+        session.start();
+        session.setAccount(42L, "First player");
+        await(() -> session.view().active != null);
+        observe("SPAM", OAK);
+        flush();
+        assertNoPost();
+
+        approve();
+        assertEquals(sequence + 1, session.view().approval.sequence);
+        observe("SPAM", OAK);
+        flush();
+        JsonObject resumed = take().envelope;
+        assertEquals(participant, resumed.get("participantId").getAsString());
+        assertEquals("First player", resumed.get("playerName").getAsString());
+        assertEquals("42", resumed.get("accountHash").getAsString());
+    }
+
+    @Test
     public void rejectsUnsupportedEvidenceUnknownFieldsAndDuplicateJsonKeys() throws Exception
     {
         String valid = oakConfig("first", UPLOAD);

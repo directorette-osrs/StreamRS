@@ -303,7 +303,7 @@ public class DeliveryLimitsTest
             records.add(journal.encode(new Record(permission, 0), Set.of()));
         }
         LocalState.Approval updated = new LocalState.Approval(prior.participant, prior.expires, prior.permissions,
-            prior.sequence + 128, prior.selection, prior.containerScope);
+            prior.sequence + 128, prior.selection, prior.containerScope, prior.identity);
         queue.addProperty("permissionSeq", Long.toString(updated.sequence));
         String snapshot = Base64.getEncoder().encodeToString(Wire.bytes(queue.toString()));
         state.commitDelivery(Map.of(key, snapshot), key, updated, false, null);

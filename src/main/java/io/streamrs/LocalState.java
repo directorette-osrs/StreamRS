@@ -120,7 +120,7 @@ final class LocalState
     {
         updated.setProperty("approval." + binding, approval.participant + " " + approval.expires +
             " " + encodePermissions(approval.permissions) + " " + approval.sequence + " " + approval.selection
-            + " " + String.join(",", approval.containerScope) + (approval.identity ? " identity" : " -"));
+            + " " + String.join(",", new java.util.TreeSet<>(approval.containerScope)) + (approval.identity ? " identity" : " -"));
     }
 
     Map<String, String> queues()

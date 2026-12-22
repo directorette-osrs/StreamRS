@@ -4,7 +4,9 @@
  (available)
  (oldest 
  (requested)
+ -
  evidence omitted: the container could not be copied.
+ identity
  may send 
  sharing 
 , 
@@ -59,6 +61,7 @@ Equipment changes
 Event config URL
 Event config loaded.
 Event config was invalid or unavailable.
+Every submission includes your username and account hash, and an event-scoped random participant ID.\n
 Evidence is unavailable for this event or predicate
 Expected an HTTP 200 JSON response
 Expected array
@@ -170,7 +173,6 @@ Text is too long
 The event is requesting approval for a new catalog, receiver or event ID.
 The event is requesting approval for additional sharing categories or evidence.
 The event reused a config nonce with different rules.
-The receiver gets an event-scoped random participant ID.\n
 Theatre of Blood
 Tombs of Amascut
 Too many offers
@@ -231,6 +233,7 @@ Your own hits on NPCs and NPC deaths. Lets an event you load use this category. 
 \n\nEvent 
 \n\nFull snapshots can include every occupied slot, item ID, and quantity in: 
 \n\nScreenshots may include visible chat and player names. Choose Chat in screenshots 
+account hash, along with a random participant ID for this event.\n\nQueued messages and attachments are stored on this device and may be 
 activity loot
 and timestamps. Summaries can report match counts, numeric totals or maxima, or up to 64 distinct 
 approval saved. All categories are blocked.
@@ -291,7 +294,7 @@ values from one field in a 1- to 60-minute window. They include the rule ID and 
 varbit changes
 varbit_id value
 varplayer_id value
-version and active config ID.\n\nQueued messages and attachments are stored on this device and may be 
+version and active config ID.\n\nEvery submission includes your current username and RuneLite 
 waiting for receipts
 xp_before xp_after xp_delta
 |You've been awarded [0-9]{1,7} Anima-infused bark\\.
