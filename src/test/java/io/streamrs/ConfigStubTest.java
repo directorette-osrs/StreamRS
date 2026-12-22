@@ -71,6 +71,8 @@ public class ConfigStubTest
             request.addProperty("createdAt", now.toString());
             request.addProperty("eventId", "fixture");
             request.addProperty("participantId", UUID.randomUUID().toString());
+            request.addProperty("playerName", "Tester");
+            request.addProperty("accountHash", "-42");
             request.addProperty("configNonce", "old");
             JsonArray messages = new JsonArray();
             messages.add(beat);

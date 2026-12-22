@@ -164,7 +164,8 @@ final class StreamRsPanel extends PluginPanel
             + "\nThe server can change what rules report within the categories you turned on. A rule may report "
             + "individual matches or summarize matches over time. The server receives your initial permissions, "
             + "permission changes, and outcomes of replacement configs it sends. Periodic check-ins send the plugin "
-            + "version and active config ID.\n\nQueued messages and attachments are stored on this device and may be "
+            + "version and active config ID.\n\nEvery submission includes your current username and RuneLite "
+            + "account hash, along with a random participant ID for this event.\n\nQueued messages and attachments are stored on this device and may be "
             + "sent after RuneLite restarts while this account's approval is still valid.");
         if (!view.offered.containerEvidence.isEmpty())
         {
@@ -227,7 +228,7 @@ final class StreamRsPanel extends PluginPanel
             JOptionPane.showMessageDialog(this, fields + "\nIndividual observations include rule IDs, session IDs, "
                 + "and timestamps. Summaries can report match counts, numeric totals or maxima, or up to 64 distinct "
                 + "values from one field in a 1- to 60-minute window. They include the rule ID and window times. "
-                + "The receiver gets an event-scoped random participant ID.\n"
+                + "Every submission includes your username and account hash, and an event-scoped random participant ID.\n"
                 + "Limits are 180 observations and 60 submissions per rolling minute, "
                 + "4 MiB per submission, and 16 MiB per rolling hour.\n"
                 + "StreamRS filters message text locally.", "Observation fields and limits", JOptionPane.PLAIN_MESSAGE);

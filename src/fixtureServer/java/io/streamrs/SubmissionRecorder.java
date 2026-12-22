@@ -122,6 +122,8 @@ final class SubmissionRecorder
             JsonObject envelope = new JsonParser().parse(wire).getAsJsonObject();
             string(envelope, "eventId");
             string(envelope, "participantId");
+            string(envelope, "playerName");
+            require(string(envelope, "accountHash").matches("-?[0-9]{1,19}"), "Invalid account hash");
             string(envelope, "submissionId");
             utc(envelope, "createdAt");
             JsonArray messages = envelope.getAsJsonArray("messages");
